@@ -33,11 +33,12 @@ class ConnectionManagerTest {
       manager.updateJoinedChannelsMap(type, connection,
           new BotConnectionChannel("target-id", alias, type.name(), "test", "target-name"));
       manager.sendCapturedMediaLinkByEchoToAlias("Discord", "Alice", "discord-user-id",
-          "image", "https://bot.test/m/abc12", alias);
+          "image", "  nice view\r\nfrom here  ", "https://bot.test/m/abc12", alias);
     }
     assertThat(sent).hasSize(2);
-    assertThat(sent.get(0).getMessage()).isEqualTo("[ Alice :: image :: https://bot.test/m/abc12 ]");
-    assertThat(sent.get(1).getMessage()).isEqualTo("[ Alice :: image :: https://bot.test/m/abc12 ]");
+    assertThat(sent).extracting(Message::getMessage).containsExactly(
+        "[ Alice :: image :: nice view from here :: https://bot.test/m/abc12 ]",
+        "[ Alice :: image :: nice view from here :: https://bot.test/m/abc12 ]");
     for (Message message : sent) {
       assertThat(message.getId()).isEqualTo("target-id");
       assertThat(message.getReplyToMessageId()).isNull();
@@ -62,10 +63,10 @@ class ConnectionManagerTest {
         new BotConnectionChannel("id", "IRC-TARGET", "IRC", "test", "#target"));
 
     manager.sendCapturedMediaLinkByEchoToAlias("Telegram", "Alice", "telegram-123",
-        "audio", "https://bot.test/m/abc12", "IRC-TARGET");
+        "image", "Caption text", "https://bot.test/m/abc12", "IRC-TARGET");
 
     assertThat(sent).singleElement().extracting(Message::getMessage)
-        .isEqualTo("[ Pete :: audio :: https://bot.test/m/abc12 ]");
+        .isEqualTo("[ Pete :: image :: Caption text :: https://bot.test/m/abc12 ]");
   }
 
   @Test

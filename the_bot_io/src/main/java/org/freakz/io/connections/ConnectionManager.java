@@ -963,7 +963,7 @@ public class ConnectionManager implements CommandLineRunner {
 
 
   public void sendCapturedMediaLinkByEchoToAlias(String sourceProtocol, String sender, String senderId,
-      String mediaType, String publicUrl, String echoToAlias)
+      String mediaType, String caption, String publicUrl, String echoToAlias)
       throws InvalidEchoToAliasException {
     Dual target = findChannelByEchoToAlias(echoToAlias);
     if (target == null) {
@@ -971,7 +971,7 @@ public class ConnectionManager implements CommandLineRunner {
     }
     String name = resolveCapturedMediaName(target.connection, sourceProtocol, sender, senderId);
     target.connection.sendMessageTo(MediaCaptureService.capturedLinkMessage(target.connection,
-        target.channel.getId(), target.channel.getName(), name, mediaType, publicUrl, null));
+        target.channel.getId(), target.channel.getName(), name, mediaType, caption, publicUrl, null));
   }
 
   String resolveCapturedMediaName(BotConnection target, String sourceProtocol, String sender, String senderId) {
