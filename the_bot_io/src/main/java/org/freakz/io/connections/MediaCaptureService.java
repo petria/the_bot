@@ -139,6 +139,7 @@ public class MediaCaptureService {
               sourceChannel.getName(),
               sender));
       String publicUrl = publicMediaUrl(settings, created);
+      String mediaType = MediaStore.mediaTypeLabel(effectiveContentType);
       if (replyToSource) {
         try {
           if (connection == null) {
@@ -147,7 +148,7 @@ public class MediaCaptureService {
           connection.sendMessageTo(capturedLinkMessage(connection, sourceChannel.getId(),
               sourceChannel.getName(), connectionManager.resolveCapturedMediaName(connection, sourceProtocol,
                   sender, replyContext == null ? null : replyContext.senderId()),
-              MediaStore.mediaTypeLabel(effectiveContentType), publicUrl, replyContext));
+              mediaType, caption, publicUrl, replyContext));
           if (sourceChannel.getEchoToAlias() != null) {
             targetAliases.remove(sourceChannel.getEchoToAlias().trim());
           }
@@ -162,7 +163,7 @@ public class MediaCaptureService {
         try {
           connectionManager.sendCapturedMediaLinkByEchoToAlias(sourceProtocol, sender,
               replyContext == null ? null : replyContext.senderId(),
-              MediaStore.mediaTypeLabel(effectiveContentType), publicUrl, alias.trim());
+              mediaType, caption, publicUrl, alias.trim());
         } catch (Exception e) {
           log.warn("Unable to send captured image link to {}: {}", alias, e.getMessage());
         }
@@ -200,9 +201,13 @@ public class MediaCaptureService {
   }
 
   static Message capturedLinkMessage(BotConnection connection, String channelId, String channelName,
-      String sender, String mediaType, String publicUrl, ReplyContext replyContext) {
+      String sender, String mediaType, String caption, String publicUrl, ReplyContext replyContext) {
     boolean irc = connection != null && connection.getType() == BotConnectionType.IRC_CONNECTION;
-    String text = "[ " + sender + " :: " + mediaType + " :: " + publicUrl + " ]";
+    String captionText = "image".equals(mediaType) && caption != null
+        ? caption.replaceAll("[\\p{Cntrl}\\p{Zl}\\p{Zp}]+", " ").strip()
+        : "";
+    String captionField = captionText.isBlank() ? "" : captionText + " :: ";
+    String text = "[ " + sender + " :: " + mediaType + " :: " + captionField + publicUrl + " ]";
     Message.Builder reply = Message.builder()
         .id(replyContext != null && replyContext.channelId() != null ? replyContext.channelId() : channelId)
         .target(channelName)
