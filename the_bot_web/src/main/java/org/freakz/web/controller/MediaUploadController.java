@@ -198,6 +198,7 @@ public class MediaUploadController {
       case "application/ogg" -> content.length > 26 && matches(content, 27 + Byte.toUnsignedInt(content[26]), "OpusHead")
           ? "audio/opus" : null;
       case "application/mp4" -> "audio/mp4".equals(declaredType) ? "audio/mp4" : "video/mp4";
+      case "video/x-m4v" -> "video/mp4";
       case "video/quicktime" -> matches(content, 4, "ftyp") && !matches(content, 8, "qt  ") ? "video/mp4" : detected;
       case "application/x-matroska", "video/x-matroska" -> hasWebmHeader(content) ? webmType(declaredType) : null;
       case "video/webm" -> webmType(declaredType);

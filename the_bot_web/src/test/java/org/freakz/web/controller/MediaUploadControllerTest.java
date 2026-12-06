@@ -181,6 +181,7 @@ class MediaUploadControllerTest {
   @ParameterizedTest
   @CsvSource({
       "document.pdf, application/pdf, 255044462d312e370a, application/pdf",
+      "movie.m4v, video/x-m4v, 00000018667479704d345620000002004d34562069736f6d, video/mp4",
       "movie.webm, video/webm, 1a45dfa39f4286810142f7810142f2810442f381084282847765626d4287810442858102, video/webm",
       "recording.opus, audio/opus, 4f67675300020000000000000000513f9dc4000000001c82b2bd01134f707573486561640101380180bb, audio/opus"
   })
