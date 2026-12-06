@@ -1,6 +1,6 @@
 import { Alert, AppShell, Avatar, Badge, Box, Burger, Group, Menu, NavLink, Stack, Text, Title, UnstyledButton } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { Bot, BrainCircuit, ChevronDown, FolderOpen, Images, Link2, ListTree, LogOut, MessageSquare, RadioTower, Send, Server, Settings, ShieldUser, SlidersHorizontal, Terminal, User, Users } from 'lucide-react';
+import { Bot, BrainCircuit, ChevronDown, FolderOpen, Images, Link2, ListTree, LogOut, MessageSquare, RadioTower, Send, Server, Settings, ShieldUser, SlidersHorizontal, Terminal, Upload, User, Users } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -23,6 +23,7 @@ import { GeneratedPage } from './pages/GeneratedPage';
 import { KnownUsersPage } from './pages/KnownUsersPage';
 import { LiveChannelsPage } from './pages/LiveChannelsPage';
 import { LiveMediaPage } from './pages/LiveMediaPage';
+import { MediaUploadPage } from './pages/MediaUploadPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { SendPage } from './pages/SendPage';
@@ -41,6 +42,7 @@ const navItems = [
   { label: 'Known Users', path: '/users', icon: Users },
   { label: 'Live Channels', path: '/live-channels', icon: MessageSquare },
   { label: 'Live Media', path: '/live-media', icon: Images },
+  { label: 'Media Upload', path: '/media-upload', icon: Upload },
   { label: 'My Account', path: '/overview', icon: Bot },
   { label: 'System', path: '/system', icon: Server },
 ];
@@ -188,6 +190,7 @@ function AuthenticatedApp() {
             <Route path="/console" element={<RequireWebUser allowed={webUser}><ConsolePage /></RequireWebUser>} />
             <Route path="/live-channels" element={<RequireWebUser allowed={webUser && liveChannelsAllowed}><LiveChannelsPage homeChannel={meQuery.data?.homeChannel} /></RequireWebUser>} />
             <Route path="/live-media" element={<RequireWebUser allowed={webUser && liveChannelsAllowed}><LiveMediaPage /></RequireWebUser>} />
+            <Route path="/media-upload" element={<RequireWebUser allowed={webUser}><MediaUploadPage /></RequireWebUser>} />
             <Route path="/send" element={<RequireWebAdmin allowed={webAdmin}><SendPage /></RequireWebAdmin>} />
             <Route path="/connections" element={<RequireWebUser allowed={webUser}><ConnectionsPage /></RequireWebUser>} />
             <Route path="/profile" element={<ProfilePage />} />

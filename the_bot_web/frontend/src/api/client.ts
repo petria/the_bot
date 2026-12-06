@@ -47,14 +47,22 @@ export async function putJson<T>(path: string, body: unknown): Promise<T> {
 }
 
 export async function postJson<T>(path: string, body: unknown): Promise<T> {
+  return postJsonResponse<T>(path, JSON.stringify(body), { 'Content-Type': 'application/json' });
+}
+
+export async function postMultipart<T>(path: string, body: FormData): Promise<T> {
+  return postJsonResponse<T>(path, body, {});
+}
+
+async function postJsonResponse<T>(path: string, body: BodyInit, contentHeaders: Record<string, string>): Promise<T> {
   const request = async (refreshCsrf: boolean) => fetch(path, {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
+      ...contentHeaders,
       Accept: 'application/json',
       ...(await csrfHeader(refreshCsrf)),
     },
-    body: JSON.stringify(body),
+    body,
     credentials: 'same-origin',
   });
 

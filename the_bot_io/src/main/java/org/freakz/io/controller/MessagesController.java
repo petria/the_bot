@@ -3,6 +3,7 @@ package org.freakz.io.controller;
 
 import org.freakz.common.exception.EchoToAliasNotIrcChannelException;
 import org.freakz.common.exception.InvalidEchoToAliasException;
+import org.freakz.common.model.connectionmanager.SendCapturedMediaAnnouncementRequest;
 import org.freakz.common.model.connectionmanager.SendIrcRawMessageByEchoToAliasRequest;
 import org.freakz.common.model.connectionmanager.SendIrcRawMessageByEchoToAliasResponse;
 import org.freakz.common.model.connectionmanager.SendMessageByEchoToAliasRequest;
@@ -73,6 +74,19 @@ public class MessagesController {
       log.debug("Stopping processing indicator failed for connection {}: {}", connectionId, e.getMessage());
     }
     return ResponseEntity.ok().build();
+  }
+
+  @PostMapping("/captured-media-announcements")
+  public ResponseEntity<Void> sendCapturedMediaAnnouncement(@RequestBody SendCapturedMediaAnnouncementRequest request) {
+    try {
+      connectionManager.sendUploadedMediaAnnouncement(request);
+      return ResponseEntity.noContent().build();
+    } catch (InvalidEchoToAliasException e) {
+      return ResponseEntity.notFound().build();
+    } catch (RuntimeException e) {
+      log.warn("Could not announce uploaded media to {}", request.echoToAlias(), e);
+      return ResponseEntity.internalServerError().build();
+    }
   }
 
   @PostMapping("/send_message_by_echo_to_alias")

@@ -1,5 +1,6 @@
 package org.freakz.common.spring.rest;
 
+import org.freakz.common.model.connectionmanager.SendCapturedMediaAnnouncementRequest;
 import org.freakz.common.model.connectionmanager.SendIrcRawMessageByEchoToAliasRequest;
 import org.freakz.common.model.connectionmanager.SendIrcRawMessageByEchoToAliasResponse;
 import org.freakz.common.model.connectionmanager.SendMessageByEchoToAliasRequest;
@@ -59,6 +60,10 @@ public class RestMessageSendClient {
       log.debug("Error stopping processing indicator: {}", e.getMessage());
       return ResponseEntity.internalServerError().body(e.getMessage());
     }
+  }
+
+  public void sendCapturedMediaAnnouncement(SendCapturedMediaAnnouncementRequest request) {
+    restTemplate.postForEntity(baseUrl + "/captured-media-announcements", request, Void.class);
   }
 
   public ResponseEntity<SendMessageByEchoToAliasResponse> sendMessageByEchoToAlias(SendMessageByEchoToAliasRequest request) {

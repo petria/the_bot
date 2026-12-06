@@ -1,9 +1,15 @@
 server:
   port: 8091
+  tomcat:
+    use-relative-redirects: true
 
 spring:
   application:
     name: the_bot_web
+  servlet:
+    multipart:
+      max-file-size: ${THE_BOT_WEB_UPLOAD_MAX_FILE_SIZE:100MB}
+      max-request-size: ${THE_BOT_WEB_UPLOAD_MAX_REQUEST_SIZE:101MB}
   web:
     resources:
       static-locations:

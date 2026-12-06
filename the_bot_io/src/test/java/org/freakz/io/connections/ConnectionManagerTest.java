@@ -5,6 +5,7 @@ import org.freakz.common.model.connectionmanager.ChannelUser;
 import org.freakz.common.model.connectionmanager.KnownChatChannelResponse;
 import org.freakz.common.model.connectionmanager.KnownChatUserResponse;
 import org.freakz.common.model.connectionmanager.KnownUserTargetResponse;
+import org.freakz.common.model.connectionmanager.SendCapturedMediaAnnouncementRequest;
 import org.freakz.common.model.connectionmanager.SendMessageToKnownUserRequest;
 import org.freakz.common.model.connectionmanager.SendMessageToKnownUserResponse;
 import org.freakz.common.model.feed.MessageSource;
@@ -18,8 +19,35 @@ import java.lang.reflect.Field;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ConnectionManagerTest {
+
+  @Test
+  void uploadedImageUsesTheCaptureFormatterAndChecksTheDestinationNetwork() throws Exception {
+    ConnectionManager manager = new ConnectionManager();
+    var sent = new java.util.ArrayList<Message>();
+    BotConnection connection = new BotConnection(BotConnectionType.IRC_CONNECTION) {
+      @Override public String getNetwork() { return "IRCnet"; }
+      @Override public void sendMessageTo(Message message) { sent.add(message); }
+    };
+    manager.updateJoinedChannelsMap(BotConnectionType.IRC_CONNECTION, connection,
+        new BotConnectionChannel("id", "IRC-TEST", "IRC", "IRCnet", "#test"));
+
+    assertThatThrownBy(() -> manager.sendUploadedMediaAnnouncement(new SendCapturedMediaAnnouncementRequest(
+        "IRC-TEST", "IRC_CONNECTION", "other-network", "alice", "AliceIRC", "image", "hello",
+        "https://bot.test/m/abc12")))
+        .isInstanceOf(org.freakz.common.exception.InvalidEchoToAliasException.class);
+    manager.sendUploadedMediaAnnouncement(new SendCapturedMediaAnnouncementRequest(
+        "IRC-TEST", "IRC_CONNECTION", "IRCnet", "alice", "AliceIRC", "image", "hello",
+        "https://bot.test/m/abc12"));
+
+    assertThat(sent).singleElement().satisfies(message -> {
+      assertThat(message.getMessage()).isEqualTo("[ AliceIRC :: image :: hello :: https://bot.test/m/abc12 ]");
+      assertThat(message.getReplyToMessageId()).isNull();
+      assertThat(message.isSuppressLinkPreviews()).isTrue();
+    });
+  }
 
   @Test
   void capturedLinksUseTargetProtocolAndDoNotForwardForeignReplyIds() throws Exception {
