@@ -26,7 +26,7 @@ public class RestHermesManagerClient {
 
   public RestHermesManagerClient(
       RestTemplate restTemplate,
-      @Value("${the.bot.rest.hermes-manager-base-url:http://ubuntu-server.local:8650}") String baseUrl,
+      @Value("${the.bot.rest.hermes-manager-base-url:http://192.168.0.33:8651}") String baseUrl,
       @Value("${the.bot.rest.hermes-manager-token:}") String token) {
     SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
     requestFactory.setConnectTimeout(Duration.ofSeconds(3));

@@ -13,9 +13,7 @@ services:
     user: "${PUID:-1001}:${PGID:-1001}"
     ports:
       - "127.0.0.1:8651:8651"
-      - "${HERMES_MANAGER_BIND_ADDRESS:-192.168.0.11}:8651:8651"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "${HERMES_MANAGER_BIND_ADDRESS:-192.168.0.33}:8651:8651"
     volumes:
       - ${HERMES_MANAGER_MAIN_STATE_DIR:-/home/hokan/bot-hermes/data-main}:/hermes-data-main
       - ${HERMES_MAIN_PROFILES_DIR:-/home/hokan/bot-hermes/main/data/profiles}:/hermes-data-main/profiles
@@ -23,7 +21,7 @@ services:
       - TZ=Europe/Helsinki
       - SERVER_PORT=8651
       - HERMES_MANAGER_DATA_DIR=/hermes-data-main
-      - HERMES_MANAGER_GATEWAY_HEALTH_HOST=host.docker.internal
+      - HERMES_MANAGER_GATEWAY_HEALTH_HOST=${HERMES_MANAGER_BIND_ADDRESS:-192.168.0.33}
       - HERMES_MANAGER_PROFILES=chat,ai-command
       - HERMES_MANAGER_PROFILE_PORTS=chat:8643,ai-command:8645
       - HERMES_MANAGER_TOKEN=${HERMES_MANAGER_MAIN_TOKEN:-${HERMES_MANAGER_TOKEN}}
@@ -41,9 +39,7 @@ services:
     user: "${PUID:-1001}:${PGID:-1001}"
     ports:
       - "127.0.0.1:8652:8652"
-      - "${HERMES_MANAGER_BIND_ADDRESS:-192.168.0.11}:8652:8652"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "${HERMES_MANAGER_BIND_ADDRESS:-192.168.0.33}:8652:8652"
     volumes:
       - ${HERMES_MANAGER_DEVELOP_STATE_DIR:-/home/hokan/bot-hermes/data-develop}:/hermes-data-develop
       - ${HERMES_DEVELOP_PROFILES_DIR:-/home/hokan/bot-hermes/develop/data/profiles}:/hermes-data-develop/profiles
@@ -51,7 +47,7 @@ services:
       - TZ=Europe/Helsinki
       - SERVER_PORT=8652
       - HERMES_MANAGER_DATA_DIR=/hermes-data-develop
-      - HERMES_MANAGER_GATEWAY_HEALTH_HOST=host.docker.internal
+      - HERMES_MANAGER_GATEWAY_HEALTH_HOST=${HERMES_MANAGER_BIND_ADDRESS:-192.168.0.33}
       - HERMES_MANAGER_PROFILES=chat,ai-command
       - HERMES_MANAGER_PROFILE_PORTS=chat:8663,ai-command:8665
       - HERMES_MANAGER_TOKEN=${HERMES_MANAGER_DEVELOP_TOKEN:-${HERMES_MANAGER_TOKEN}}
