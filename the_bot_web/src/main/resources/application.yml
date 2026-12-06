@@ -1,5 +1,7 @@
 server:
   port: 8091
+  tomcat:
+    use-relative-redirects: true
 
 spring:
   application:

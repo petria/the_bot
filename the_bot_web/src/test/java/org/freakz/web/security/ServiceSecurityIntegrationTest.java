@@ -14,6 +14,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.freakz.web.mobile.MobileAuthService;
 import org.freakz.web.mobile.MobileBearerAuthenticationFilter;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -32,7 +33,18 @@ class ServiceSecurityIntegrationTest {
   private WebLoginFailureHandler failureHandler;
 
   @MockitoBean
-  private MobileBearerAuthenticationFilter mobileFilter;
+  private MobileAuthService mobileAuthService;
+
+  @Test
+  void browserLoginRedirectStaysOnThePublicOriginBehindAProxy() throws Exception {
+    URI uri = URI.create("http://localhost:" + port + "/fixture/media-upload");
+    try (HttpClient client = HttpClient.newHttpClient()) {
+      var response = client.send(HttpRequest.newBuilder(uri).header("Accept", "text/html").GET().build(),
+          HttpResponse.BodyHandlers.discarding());
+      assertThat(response.statusCode()).isEqualTo(302);
+      assertThat(response.headers().firstValue("Location")).contains("/fixture/login");
+    }
+  }
 
   @Test
   void requiresServiceCredentialsAndAllowsStatelessWritesUnderAContextPath() throws Exception {
@@ -56,7 +68,7 @@ class ServiceSecurityIntegrationTest {
 
   @Configuration
   @EnableAutoConfiguration
-  @Import({SecurityConfig.class, FixtureController.class})
+  @Import({SecurityConfig.class, FixtureController.class, MobileBearerAuthenticationFilter.class})
   static class Fixture {}
 
   @RestController
