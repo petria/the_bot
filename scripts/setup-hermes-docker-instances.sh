@@ -273,16 +273,17 @@ terminal["docker_mount_cwd_to_workspace"] = False
 
 if mode == "chat":
     soul_path = path.parent / "SOUL.md"
-    soul_path.write_text(
-        "You are Hokan chat assistant for IRC, Discord, Telegram, and WhatsApp users.\n\n"
-        "You are a plain conversational assistant in this profile. You do not have shell tools, "
-        "file tools, browser tools, skill tools, memory tools, or command execution tools available. "
-        "Do not claim that you can run commands, inspect files, load skills, browse, edit files, "
-        "or access the host.\n\n"
-        "If a user asks what tools you have, answer that this profile has no external tools exposed "
-        "and can only respond with text. Keep answers concise and suitable for chat.\n",
-        encoding="utf-8",
-    )
+    if not soul_path.exists():
+        soul_path.write_text(
+            "You are Hokan chat assistant for IRC, Discord, Telegram, and WhatsApp users.\n\n"
+            "You are a plain conversational assistant in this profile. You do not have shell tools, "
+            "file tools, browser tools, skill tools, memory tools, or command execution tools available. "
+            "Do not claim that you can run commands, inspect files, load skills, browse, edit files, "
+            "or access the host.\n\n"
+            "If a user asks what tools you have, answer that this profile has no external tools exposed "
+            "and can only respond with text. Keep answers concise and suitable for chat.\n",
+            encoding="utf-8",
+        )
     platform_toolsets["api_server"] = ["no_mcp"]
     disabled = set(agent.get("disabled_toolsets") or [])
     disabled.update({
@@ -297,11 +298,13 @@ if mode == "chat":
     agent.setdefault("max_turns", 10)
 else:
     platform_toolsets.setdefault("api_server", ["hermes-api-server"])
-    model = data.setdefault("model", {})
-    model["default"] = "gpt-5.4-mini"
-    model["provider"] = "openai-codex"
-    model["base_url"] = "https://chatgpt.com/backend-api/codex"
-    model["context_length"] = 262144
+    if not data.get("model"):
+        data["model"] = {
+            "default": "gpt-5.4-mini",
+            "provider": "openai-codex",
+            "base_url": "https://chatgpt.com/backend-api/codex",
+            "context_length": 262144,
+        }
 
 path.parent.mkdir(parents=True, exist_ok=True)
 path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
