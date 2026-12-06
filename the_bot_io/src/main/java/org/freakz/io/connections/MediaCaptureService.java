@@ -138,7 +138,7 @@ public class MediaCaptureService {
               sourceChannel.getEchoToAlias(),
               sourceChannel.getName(),
               sender));
-      String publicUrl = publicMediaUrl(settings, created);
+      String publicUrl = created.publicUrl(settings.publicUrlPrefix());
       String mediaType = MediaStore.mediaTypeLabel(effectiveContentType);
       if (replyToSource) {
         try {
@@ -220,28 +220,6 @@ public class MediaCaptureService {
           .replyToSenderId(replyContext.senderId());
     }
     return reply.build();
-  }
-
-  private String publicMediaUrl(MediaStorageSettingsResponse settings, MediaStoreCreated created) {
-    if (created.shortCode() != null && !created.shortCode().isBlank()) {
-      return publicBaseUrl(settings.publicUrlPrefix()) + "/m/" + created.shortCode();
-    }
-    return trimTrailingSlash(settings.publicUrlPrefix()) + "/" + created.id() + "?token=" + created.token();
-  }
-
-  private String publicBaseUrl(String publicUrlPrefix) {
-    String prefix = trimTrailingSlash(publicUrlPrefix);
-    if (prefix.endsWith("/media")) {
-      return prefix.substring(0, prefix.length() - "/media".length());
-    }
-    return prefix;
-  }
-
-  private String trimTrailingSlash(String value) {
-    if (value == null || value.isBlank()) {
-      return "";
-    }
-    return value.trim().replaceFirst("/+$", "");
   }
 
   private record DownloadedMedia(byte[] bytes, String contentType) {

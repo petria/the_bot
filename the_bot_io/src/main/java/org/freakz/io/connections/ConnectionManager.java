@@ -10,12 +10,14 @@ import org.freakz.common.model.connectionmanager.ChannelUser;
 import org.freakz.common.model.connectionmanager.KnownChatChannelResponse;
 import org.freakz.common.model.connectionmanager.KnownChatUserResponse;
 import org.freakz.common.model.connectionmanager.KnownUserTargetResponse;
+import org.freakz.common.model.connectionmanager.SendCapturedMediaAnnouncementRequest;
 import org.freakz.common.model.connectionmanager.SendMessageToKnownUserRequest;
 import org.freakz.common.model.connectionmanager.SendMessageToKnownUserResponse;
 import org.freakz.common.model.dto.UserValuesJsonContainer;
 import org.freakz.common.model.feed.Message;
 import org.freakz.common.model.feed.MessageSource;
 import org.freakz.common.model.users.User;
+import org.freakz.common.users.ChannelPermissionUtil;
 import org.freakz.common.users.UserChatIdentityUtil;
 import org.freakz.io.config.ConfigService;
 import org.kitteh.irc.client.library.event.user.WhoisEvent;
@@ -38,6 +40,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -972,6 +975,21 @@ public class ConnectionManager implements CommandLineRunner {
     String name = resolveCapturedMediaName(target.connection, sourceProtocol, sender, senderId);
     target.connection.sendMessageTo(MediaCaptureService.capturedLinkMessage(target.connection,
         target.channel.getId(), target.channel.getName(), name, mediaType, caption, publicUrl, null));
+  }
+
+  public void sendUploadedMediaAnnouncement(SendCapturedMediaAnnouncementRequest request)
+      throws InvalidEchoToAliasException {
+    Dual target = findChannelByEchoToAlias(request.echoToAlias());
+    if (target == null
+        || !ChannelPermissionUtil.connectionKey(target.connection.getType().name())
+            .equals(ChannelPermissionUtil.connectionKey(request.connectionType()))
+        || !Objects.equals(target.connection.getNetwork(), request.network())) {
+      throw new InvalidEchoToAliasException("The selected channel is no longer available");
+    }
+    String sender = target.connection.getType() == BotConnectionType.IRC_CONNECTION
+        && request.ircNick() != null && !request.ircNick().isBlank() ? request.ircNick().strip() : request.username();
+    target.connection.sendMessageTo(MediaCaptureService.capturedLinkMessage(target.connection, target.channel.getId(),
+        target.channel.getName(), sender, request.mediaType(), request.caption(), request.publicUrl(), null));
   }
 
   String resolveCapturedMediaName(BotConnection target, String sourceProtocol, String sender, String senderId) {
