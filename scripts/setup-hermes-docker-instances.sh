@@ -17,10 +17,11 @@ Usage:
 
 Examples:
   scripts/setup-hermes-docker-instances.sh \
-    --target hokan@ubuntu-server.local \
+    --target hokan@docker.local \
     --directory ~/bot-hermes \
     --profiles chat:8643:chat:hermes-chat,ai-command:8645:agent:hermes-ai-command \
-    --public-host ubuntu-server.local \
+    --public-host 192.168.0.33 \
+    --bind-address 192.168.0.33 \
     --build \
     --start \
     --verify
@@ -36,6 +37,8 @@ Options:
   --repo-ref REF        Git branch/tag/ref to checkout/update. Default: main
   --public-host HOST    Hostname/IP printed into bot env base URLs. Default: localhost
   --host HOST           API_SERVER_HOST inside profiles. Default: 0.0.0.0
+  --bind-address IP     Publish API ports on this host address and loopback. Default: 0.0.0.0
+  --image TAG           Local image tag. Default: bot-hermes-agent:local
   --build               Build/update the local Hermes Docker image.
   --no-build            Do not build image. Default.
   --start               Start compose service and profile gateways.
@@ -54,6 +57,8 @@ REPO_URL="https://github.com/NousResearch/hermes-agent.git"
 REPO_REF="main"
 PUBLIC_HOST="localhost"
 API_HOST="0.0.0.0"
+BIND_ADDRESS="0.0.0.0"
+IMAGE_TAG="bot-hermes-agent:local"
 BUILD=0
 START=0
 VERIFY=0
@@ -70,6 +75,8 @@ while [[ $# -gt 0 ]]; do
     --repo-ref) REPO_REF="${2:?missing --repo-ref value}"; shift 2 ;;
     --public-host) PUBLIC_HOST="${2:?missing --public-host value}"; shift 2 ;;
     --host) API_HOST="${2:?missing --host value}"; shift 2 ;;
+    --bind-address) BIND_ADDRESS="${2:?missing --bind-address value}"; shift 2 ;;
+    --image) IMAGE_TAG="${2:?missing --image value}"; shift 2 ;;
     --build) BUILD=1; shift ;;
     --no-build) BUILD=0; shift ;;
     --start) START=1; shift ;;
@@ -82,22 +89,26 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ "$TARGET" != "local" && "$TARGET" != "localhost" ]]; then
-  remote_script="/tmp/the_bot_setup_hermes_docker_$$.sh"
-  remote_script_dir="$(dirname "$remote_script")"
+  remote_script_dir="$(ssh -4 "$TARGET" mktemp -d /tmp/the-bot-hermes.XXXXXX)"
+  remote_script="$remote_script_dir/setup.sh"
+  cleanup_remote_script() {
+    ssh -4 "$TARGET" "rm -rf '$remote_script_dir'" >/dev/null 2>&1 || true
+  }
+  trap cleanup_remote_script EXIT
   remote_overlay_dir="$remote_script_dir/hermes"
   echo "Copying setup script to $TARGET:$remote_script"
-  scp -q "$0" "$TARGET:$remote_script"
+  scp -4 -q "$0" "$TARGET:$remote_script"
   if [[ -d "$SCRIPT_DIR/hermes" ]]; then
-    ssh "$TARGET" "mkdir -p '$remote_overlay_dir'"
-    scp -q "$SCRIPT_DIR"/hermes/* "$TARGET:$remote_overlay_dir/"
+    ssh -4 "$TARGET" "mkdir -p '$remote_overlay_dir'"
+    scp -4 -q "$SCRIPT_DIR"/hermes/* "$TARGET:$remote_overlay_dir/"
   fi
   if [[ -f "$SCRIPT_DIR/docker-maintenance.sh" ]]; then
-    ssh "$TARGET" "mkdir -p '$remote_overlay_dir'"
-    scp -q "$SCRIPT_DIR/docker-maintenance.sh" "$TARGET:$remote_overlay_dir/docker-maintenance.sh"
-    ssh "$TARGET" "chmod 0755 '$remote_overlay_dir/docker-maintenance.sh'"
+    ssh -4 "$TARGET" "mkdir -p '$remote_overlay_dir'"
+    scp -4 -q "$SCRIPT_DIR/docker-maintenance.sh" "$TARGET:$remote_overlay_dir/docker-maintenance.sh"
+    ssh -4 "$TARGET" "chmod 0755 '$remote_overlay_dir/docker-maintenance.sh'"
   fi
   echo "Running Docker Hermes setup on $TARGET"
-  ssh "$TARGET" bash "$remote_script" \
+  ssh -4 "$TARGET" bash "$remote_script" \
     --target local \
     --directory "$DEPLOY_DIR" \
     --service-name "$SERVICE_NAME" \
@@ -106,11 +117,12 @@ if [[ "$TARGET" != "local" && "$TARGET" != "localhost" ]]; then
     --repo-ref "$REPO_REF" \
     --public-host "$PUBLIC_HOST" \
     --host "$API_HOST" \
+    --bind-address "$BIND_ADDRESS" \
+    --image "$IMAGE_TAG" \
     $([[ "$BUILD" == 1 ]] && printf '%s' --build || printf '%s' --no-build) \
     $([[ "$START" == 1 ]] && printf '%s' --start || printf '%s' --no-start) \
     $([[ "$VERIFY" == 1 ]] && printf '%s' --verify || true) \
     $([[ "$FORCE_API_KEYS" == 1 ]] && printf '%s' --force-api-keys || true)
-  ssh "$TARGET" "rm -f '$remote_script'; rm -rf '$remote_overlay_dir'" >/dev/null 2>&1 || true
   exit 0
 fi
 
@@ -261,16 +273,17 @@ terminal["docker_mount_cwd_to_workspace"] = False
 
 if mode == "chat":
     soul_path = path.parent / "SOUL.md"
-    soul_path.write_text(
-        "You are Hokan chat assistant for IRC, Discord, Telegram, and WhatsApp users.\n\n"
-        "You are a plain conversational assistant in this profile. You do not have shell tools, "
-        "file tools, browser tools, skill tools, memory tools, or command execution tools available. "
-        "Do not claim that you can run commands, inspect files, load skills, browse, edit files, "
-        "or access the host.\n\n"
-        "If a user asks what tools you have, answer that this profile has no external tools exposed "
-        "and can only respond with text. Keep answers concise and suitable for chat.\n",
-        encoding="utf-8",
-    )
+    if not soul_path.exists():
+        soul_path.write_text(
+            "You are Hokan chat assistant for IRC, Discord, Telegram, and WhatsApp users.\n\n"
+            "You are a plain conversational assistant in this profile. You do not have shell tools, "
+            "file tools, browser tools, skill tools, memory tools, or command execution tools available. "
+            "Do not claim that you can run commands, inspect files, load skills, browse, edit files, "
+            "or access the host.\n\n"
+            "If a user asks what tools you have, answer that this profile has no external tools exposed "
+            "and can only respond with text. Keep answers concise and suitable for chat.\n",
+            encoding="utf-8",
+        )
     platform_toolsets["api_server"] = ["no_mcp"]
     disabled = set(agent.get("disabled_toolsets") or [])
     disabled.update({
@@ -285,11 +298,13 @@ if mode == "chat":
     agent.setdefault("max_turns", 10)
 else:
     platform_toolsets.setdefault("api_server", ["hermes-api-server"])
-    model = data.setdefault("model", {})
-    model["default"] = "gpt-5.4-mini"
-    model["provider"] = "openai-codex"
-    model["base_url"] = "https://chatgpt.com/backend-api/codex"
-    model["context_length"] = 262144
+    if not data.get("model"):
+        data["model"] = {
+            "default": "gpt-5.4-mini",
+            "provider": "openai-codex",
+            "base_url": "https://chatgpt.com/backend-api/codex",
+            "context_length": 262144,
+        }
 
 path.parent.mkdir(parents=True, exist_ok=True)
 path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
@@ -364,7 +379,9 @@ if [[ "$BUILD" == 1 ]]; then
   echo "Updating Hermes Agent source to $REPO_REF"
   git -C "$SOURCE_DIR" fetch --all --tags --prune
   git -C "$SOURCE_DIR" checkout "$REPO_REF"
-  git -C "$SOURCE_DIR" pull --ff-only || true
+  if git -C "$SOURCE_DIR" symbolic-ref --quiet HEAD >/dev/null; then
+    git -C "$SOURCE_DIR" pull --ff-only
+  fi
 fi
 
 if [[ -f "$AUTOSTART_OVERLAY" ]]; then
@@ -417,9 +434,20 @@ AUTOSTART_PROFILES="${AUTOSTART_PROFILES%,}"
 cat > "$DEPLOY_DIR/.env" <<EOF
 HERMES_UID=$(id -u)
 HERMES_GID=$(id -g)
-HERMES_IMAGE=bot-hermes-agent:local
+HERMES_IMAGE=$IMAGE_TAG
 EOF
 chmod 600 "$DEPLOY_DIR/.env"
+
+published_ports() (
+  IFS=','
+  for spec in $PROFILES; do
+    IFS=':' read -r _profile port _rest <<< "$spec"
+    printf '      - "%s:%s:%s"\n' "$BIND_ADDRESS" "$port" "$port"
+    if [[ "$BIND_ADDRESS" != 0.0.0.0 && "$BIND_ADDRESS" != 127.0.0.1 ]]; then
+      printf '      - "127.0.0.1:%s:%s"\n' "$port" "$port"
+    fi
+  done
+)
 
 cat > "$DEPLOY_DIR/docker-compose.yml" <<EOF
 x-default-logging: &default-logging
@@ -440,7 +468,7 @@ services:
       - ./data:/opt/data
       - ./hermes-agent/docker/cont-init.d/03-autostart-bot-profiles:/etc/cont-init.d/03-autostart-bot-profiles:ro
     ports:
-$(IFS=','; for spec in $PROFILES; do IFS=':' read -r _profile port _rest <<< "$spec"; printf '      - "0.0.0.0:%s:%s"\n' "$port" "$port"; done)
+$(published_ports)
     environment:
       - HERMES_UID=\${HERMES_UID:-10000}
       - HERMES_GID=\${HERMES_GID:-10000}

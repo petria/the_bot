@@ -17,9 +17,6 @@ services:
       - ${HOKAN_DATA_DIR:-.}/config:/config
     ports:
       - "127.0.0.1:${THE_BOT_ENGINE_HOST_PORT:-8100}:8100"
-    extra_hosts:
-      - "ubuntu-server:${HOKAN_EXTERNAL_HOST_IP:-192.168.0.11}"
-      - "ubuntu-server.local:${HOKAN_EXTERNAL_HOST_IP:-192.168.0.11}"
     environment:
       - TZ=Europe/Helsinki
       - SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE:-dev}
@@ -34,9 +31,9 @@ services:
       - THE_BOT_WATER_WATCH_INTERVAL_MINUTES=${THE_BOT_WATER_WATCH_INTERVAL_MINUTES:-60}
       - HOKAN_BOT_INSTANCE_ID=${HOKAN_BOT_INSTANCE_ID:-dev}
       - HOKAN_NODE_CONTEXT_SECRET=${HOKAN_NODE_CONTEXT_SECRET:-}
-      - HERMES_CHAT_BASE_URL=${HERMES_CHAT_BASE_URL:-http://ubuntu-server.local:8643}
+      - HERMES_CHAT_BASE_URL=${HERMES_CHAT_BASE_URL:-http://192.168.0.33:8643}
       - HERMES_CHAT_API_KEY=${HERMES_CHAT_API_KEY:-${HERMES_API_KEY:-}}
-      - HERMES_AI_COMMAND_BASE_URL=${HERMES_AI_COMMAND_BASE_URL:-http://ubuntu-server.local:8645}
+      - HERMES_AI_COMMAND_BASE_URL=${HERMES_AI_COMMAND_BASE_URL:-http://192.168.0.33:8645}
       - HERMES_AI_COMMAND_API_KEY=${HERMES_AI_COMMAND_API_KEY:-}
       - HERMES_AI_COMMAND_MODEL=${HERMES_AI_COMMAND_MODEL:-hermes-ai-command}
       - HERMES_AI_COMMAND_TIMEOUT_SECONDS=${HERMES_AI_COMMAND_TIMEOUT_SECONDS:-120}
@@ -44,12 +41,12 @@ services:
       - HERMES_CHAT_MODEL=${HERMES_CHAT_MODEL:-hermes-chat}
       - HERMES_CHAT_TIMEOUT_SECONDS=${HERMES_CHAT_TIMEOUT_SECONDS:-${HERMES_TIMEOUT_SECONDS:-120}}
       - HERMES_CHAT_API_MODE=${HERMES_CHAT_API_MODE:-responses}
-      - HERMES_BASE_URL=${HERMES_BASE_URL:-${HERMES_CHAT_BASE_URL:-http://ubuntu-server.local:8643}}
+      - HERMES_BASE_URL=${HERMES_BASE_URL:-${HERMES_CHAT_BASE_URL:-http://192.168.0.33:8643}}
       - HERMES_API_KEY=${HERMES_API_KEY:-${HERMES_CHAT_API_KEY:-}}
       - HERMES_MODEL=${HERMES_MODEL:-${HERMES_CHAT_MODEL:-hermes-chat}}
       - HERMES_TIMEOUT_SECONDS=${HERMES_TIMEOUT_SECONDS:-${HERMES_CHAT_TIMEOUT_SECONDS:-120}}
       - HERMES_API_MODE=${HERMES_API_MODE:-${HERMES_CHAT_API_MODE:-responses}}
-      - THE_BOT_REST_HERMES_MANAGER_BASE_URL=${HERMES_MANAGER_BASE_URL:-${HERMES_MANAGER_MAIN_BASE_URL:-http://ubuntu-server.local:8651}}
+      - THE_BOT_REST_HERMES_MANAGER_BASE_URL=${HERMES_MANAGER_BASE_URL:-${HERMES_MANAGER_MAIN_BASE_URL:-http://192.168.0.33:8651}}
       - THE_BOT_REST_HERMES_MANAGER_TOKEN=${HERMES_MANAGER_TOKEN:-}
       - WEATHER_API_KEY=${WEATHER_API_KEY:-}
       - YOUTUBE_API_KEY=${YOUTUBE_API_KEY:-}
@@ -123,9 +120,6 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     ports:
       - "${THE_BOT_WEB_BIND_ADDRESS:-0.0.0.0}:${THE_BOT_WEB_HOST_PORT:-8091}:8091"
-    extra_hosts:
-      - "ubuntu-server:${HOKAN_EXTERNAL_HOST_IP:-192.168.0.11}"
-      - "ubuntu-server.local:${HOKAN_EXTERNAL_HOST_IP:-192.168.0.11}"
     environment:
       - TZ=Europe/Helsinki
       - SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE:-dev}
@@ -148,60 +142,6 @@ services:
       - THE_BOT_WEB_MOBILE_FCM_ENABLED=${THE_BOT_WEB_MOBILE_FCM_ENABLED:-false}
       - THE_BOT_WEB_MOBILE_FCM_CREDENTIALS_FILE=${THE_BOT_WEB_MOBILE_FCM_CREDENTIALS_FILE:-/run/secrets/firebase-service-account.json}
     container_name: ${THE_BOT_WEB_CONTAINER_NAME:-bot-web}
-
-  # Hokan the Bot Hermes Manager - Main instance
-  bot-hermes-manager-main:
-    image: ghcr.io/petria/the_bot-hermes-manager:${HERMES_MANAGER_IMAGE_TAG:-latest}
-    logging: *default-logging
-    container_name: bot-hermes-manager-main
-    restart: unless-stopped
-    user: "${PUID:-1002}:${PGID:-1002}"
-    ports:
-      - "127.0.0.1:8651:8651"
-      - "${HERMES_MANAGER_BIND_ADDRESS:-192.168.0.11}:8651:8651"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    volumes:
-      - ${HERMES_MANAGER_MAIN_STATE_DIR:-/home/hokan/bot-hermes/data-main}:/hermes-data
-      - ${HERMES_MAIN_PROFILES_DIR:-/home/hokan/bot-hermes/main/data/profiles}:/hermes-data/profiles
-    environment:
-      - TZ=Europe/Helsinki
-      - SERVER_PORT=8651
-      - HERMES_MANAGER_DATA_DIR=/hermes-data
-      - HERMES_MANAGER_GATEWAY_HEALTH_HOST=host.docker.internal
-      - HERMES_MANAGER_PROFILES=chat,ai-command
-      - HERMES_MANAGER_PROFILE_PORTS=chat:8643,ai-command:8645
-      - HERMES_MANAGER_TOKEN=${HERMES_MANAGER_MAIN_TOKEN:-${HERMES_MANAGER_TOKEN}}
-      - HERMES_MANAGER_LOCAL_VALIDATION_TIMEOUT_SECONDS=${HERMES_MANAGER_LOCAL_VALIDATION_TIMEOUT_SECONDS:-180}
-      - HERMES_FALLBACK_BASE_URL=${HERMES_FALLBACK_BASE_URL:-http://192.168.0.55:11434/v1}
-      - HERMES_FALLBACK_MODEL=${HERMES_FALLBACK_MODEL:-qwen3.6:35b-a3b}
-
-  # Hokan the Bot Hermes Manager - Develop instance
-  bot-hermes-manager-develop:
-    image: ghcr.io/petria/the_bot-hermes-manager:${HERMES_MANAGER_IMAGE_TAG:-latest}
-    logging: *default-logging
-    container_name: bot-hermes-manager-develop
-    restart: unless-stopped
-    user: "${PUID:-1002}:${PGID:-1002}"
-    ports:
-      - "127.0.0.1:8652:8652"
-      - "${HERMES_MANAGER_BIND_ADDRESS:-192.168.0.11}:8652:8652"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    volumes:
-      - ${HERMES_MANAGER_DEVELOP_STATE_DIR:-/home/hokan/bot-hermes/data-develop}:/hermes-data-dev
-      - ${HERMES_DEVELOP_PROFILES_DIR:-/home/hokan/bot-hermes/develop/data/profiles}:/hermes-data-dev/profiles
-    environment:
-      - TZ=Europe/Helsinki
-      - SERVER_PORT=8652
-      - HERMES_MANAGER_DATA_DIR=/hermes-data-dev
-      - HERMES_MANAGER_GATEWAY_HEALTH_HOST=host.docker.internal
-      - HERMES_MANAGER_PROFILES=chat,ai-command
-      - HERMES_MANAGER_PROFILE_PORTS=chat:8663,ai-command:8665
-      - HERMES_MANAGER_TOKEN=${HERMES_MANAGER_DEVELOP_TOKEN:-${HERMES_MANAGER_TOKEN}}
-      - HERMES_MANAGER_LOCAL_VALIDATION_TIMEOUT_SECONDS=${HERMES_MANAGER_LOCAL_VALIDATION_TIMEOUT_SECONDS:-180}
-      - HERMES_FALLBACK_BASE_URL=${HERMES_FALLBACK_BASE_URL:-http://192.168.0.55:11434/v1}
-      - HERMES_FALLBACK_MODEL=${HERMES_FALLBACK_MODEL:-qwen3.6:35b-a3b}
 
 networks:
   default:

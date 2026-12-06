@@ -21,7 +21,7 @@ import org.springframework.stereotype.Service;
 public class HermesSettingsService {
 
   private static final Logger log = LoggerFactory.getLogger(HermesSettingsService.class);
-  private static final String DEFAULT_BASE_URL = "http://ubuntu-server.local:8643";
+  private static final String DEFAULT_BASE_URL = "http://192.168.0.33:8643";
   private static final String DEFAULT_MODEL = "hermes-chat";
   private static final String DEFAULT_API_MODE = "responses";
   private static final String AI_COMMAND_DEFAULT_API_MODE = "chat-completions";
@@ -33,7 +33,7 @@ public class HermesSettingsService {
   private static final String TIMEOUT_SECONDS_KEY = "hermes.chat.timeout-seconds";
   private static final String CHAT_PROFILE_BASE_URL_KEY = "hermes.chat.profile-base-url";
   private static final String AI_COMMAND_PROFILE_ID = "ai-command";
-  private static final String AI_COMMAND_DEFAULT_BASE_URL = "http://ubuntu-server.local:8645";
+  private static final String AI_COMMAND_DEFAULT_BASE_URL = "http://192.168.0.33:8645";
   private static final String AI_COMMAND_DEFAULT_MODEL = "hermes-ai-command";
   private static final String AI_COMMAND_PROFILE_ID_KEY = "hermes.ai-command.profile-id";
   private static final String AI_COMMAND_BASE_URL_KEY = "hermes.ai-command.base-url";

@@ -263,11 +263,11 @@ jobs:
             whatsapp_changed=true
           fi
 
-          if grep -Eq '^(the_bot_hermes_manager/|the_bot_common/|pom\.xml$|docker-compose\.hermes-manager\.yml$|scripts/setup-hermes-docker-instances\.sh$|\.github/workflows/)' <<< "$CHANGED_FILES"; then
+          if grep -Eq '^(the_bot_hermes_manager/|the_bot_common/|scripts/ci/validate-hermes-target\.sh$|pom\.xml$|docker-compose\.hermes-manager\.yml$|scripts/setup-hermes-docker-instances\.sh$|\.github/workflows/)' <<< "$CHANGED_FILES"; then
             hermes_manager_changed=true
           fi
 
-          if grep -Eq '^(scripts/setup-hermes-docker-instances\.sh$|scripts/hermes/|\.github/workflows/)' <<< "$CHANGED_FILES"; then
+          if grep -Eq '^(scripts/setup-hermes-docker-instances\.sh$|scripts/hermes/|scripts/ci/validate-hermes-target\.sh$|\.github/workflows/)' <<< "$CHANGED_FILES"; then
             hermes_gateway_changed=true
           fi
 
@@ -354,12 +354,12 @@ jobs:
 
   deploy:
     name: Deploy to VM
-    needs: build-and-push
+    needs: [build-and-push, deploy-hermes-gateway, deploy-hermes-manager]
     # The application VMs are on the private LAN; use the online LAN runner.
     runs-on: [self-hosted, linux, shared-ai]
     permissions:
       contents: read
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && contains(fromJSON('["main","develop"]'), github.ref_name) }}
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && contains(fromJSON('["main","develop"]'), github.ref_name) && needs.build-and-push.result == 'success' && (needs.deploy-hermes-gateway.result == 'success' || needs.deploy-hermes-gateway.result == 'skipped') && (needs.deploy-hermes-manager.result == 'success' || needs.deploy-hermes-manager.result == 'skipped') }}
     environment:
       name: ${{ github.ref_name == 'main' && 'production' || 'develop' }}
     concurrency:
@@ -392,14 +392,19 @@ jobs:
             exit 1
           fi
 
+          case "$VM_HOST" in
+            docker.local|192.168.0.33) ;;
+            *)
+              echo "Refusing bot deployment outside the Docker VM."
+              exit 1
+              ;;
+          esac
+          if [ "$(getent ahostsv4 "$VM_HOST" | awk '{print $1}' | sort -u)" != "192.168.0.33" ]; then
+            echo "Bot deployment hostname must resolve to 192.168.0.33."
+            exit 1
+          fi
+
           if [ "$DEPLOY_BRANCH" = "develop" ]; then
-            case "$VM_HOST" in
-              docker.local|192.168.0.33) ;;
-              *)
-                echo "Refusing develop deploy because VM_HOST=$VM_HOST is not docker.local/192.168.0.33."
-                exit 1
-                ;;
-            esac
             if [ "$DEPLOY_WORKDIR" != "/home/hokan/dev_the_bot" ]; then
               echo "Refusing develop deploy because DEPLOY_WORKDIR=$DEPLOY_WORKDIR is not /home/hokan/dev_the_bot."
               exit 1
@@ -486,8 +491,8 @@ jobs:
           HERMES_MODEL: ${{ vars.HERMES_MODEL }}
           HERMES_TIMEOUT_SECONDS: ${{ vars.HERMES_TIMEOUT_SECONDS }}
           HERMES_API_MODE: ${{ vars.HERMES_API_MODE }}
-          HERMES_MANAGER_MAIN_BASE_URL: ${{ vars.HERMES_MANAGER_MAIN_BASE_URL || 'http://ubuntu-server.local:8651' }}
-          HERMES_MANAGER_DEVELOP_BASE_URL: ${{ vars.HERMES_MANAGER_DEVELOP_BASE_URL || 'http://ubuntu-server.local:8652' }}
+          HERMES_MANAGER_MAIN_BASE_URL: ${{ vars.HERMES_MANAGER_MAIN_BASE_URL || 'http://192.168.0.33:8651' }}
+          HERMES_MANAGER_DEVELOP_BASE_URL: ${{ vars.HERMES_MANAGER_DEVELOP_BASE_URL || 'http://192.168.0.33:8652' }}
           HERMES_MANAGER_TOKEN: ${{ secrets.HERMES_MANAGER_TOKEN }}
           WEATHER_API_KEY: ${{ secrets.WEATHER_API_KEY }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
@@ -513,7 +518,6 @@ jobs:
           THE_BOT_WATER_WATCH_USERNAME: ${{ vars.THE_BOT_WATER_WATCH_USERNAME }}
           THE_BOT_WATER_WATCH_INTERVAL_MINUTES: ${{ vars.THE_BOT_WATER_WATCH_INTERVAL_MINUTES || '60' }}
           HOKAN_BOT_INSTANCE_ID: ${{ vars.HOKAN_BOT_INSTANCE_ID }}
-          HOKAN_EXTERNAL_HOST_IP: ${{ vars.HOKAN_EXTERNAL_HOST_IP }}
           WEATHER_API_URL: ${{ vars.WEATHER_API_URL }}
           THE_BOT_WEB_PUBLIC_BASE_URL: ${{ vars.THE_BOT_WEB_PUBLIC_BASE_URL }}
           THE_BOT_MEDIA_STORAGE_HOST_DIR: ${{ vars.THE_BOT_MEDIA_STORAGE_HOST_DIR }}
@@ -531,7 +535,7 @@ jobs:
           username: ${{ secrets.VM_USER }}
           key: ${{ secrets.VM_SSH_KEY }}
           command_timeout: 30m
-          envs: THE_BOT_WATER_WATCH_STATION,THE_BOT_WATER_WATCH_USERNAME,THE_BOT_WATER_WATCH_INTERVAL_MINUTES,DEPLOY_SHA,DEPLOY_BRANCH,ENGINE_CHANGED,IO_CHANGED,WEB_CHANGED,WHATSAPP_CHANGED,HOKAN_NODE_CONTEXT_SECRET,HERMES_CHAT_BASE_URL,HERMES_MAIN_CHAT_BASE_URL,HERMES_DEVELOP_CHAT_BASE_URL,HERMES_CHAT_API_KEY,HERMES_AI_COMMAND_BASE_URL,HERMES_MAIN_AI_COMMAND_BASE_URL,HERMES_DEVELOP_AI_COMMAND_BASE_URL,HERMES_AI_COMMAND_API_KEY,HERMES_AI_COMMAND_MODEL,HERMES_AI_COMMAND_TIMEOUT_SECONDS,HERMES_AI_COMMAND_API_MODE,HERMES_CHAT_MODEL,HERMES_CHAT_TIMEOUT_SECONDS,HERMES_CHAT_API_MODE,HERMES_BASE_URL,HERMES_API_KEY,HERMES_MODEL,HERMES_TIMEOUT_SECONDS,HERMES_API_MODE,HERMES_MANAGER_MAIN_BASE_URL,HERMES_MANAGER_DEVELOP_BASE_URL,HERMES_MANAGER_TOKEN,WEATHER_API_KEY,YOUTUBE_API_KEY,DISCORD_SECRET,TELEGRAM_SECRET,WHATSAPP_WEBHOOK_SECRET,WHATSAPP_SEND_TOKEN,PUID,PGID,DEPLOY_WORKDIR,HOKAN_DATA_DIR,COMPOSE_PROJECT_NAME,THE_BOT_ENGINE_HOST_PORT,THE_BOT_IO_HOST_PORT,THE_BOT_WEB_HOST_PORT,THE_BOT_WEB_BIND_ADDRESS,THE_BOT_DEBUG_HOST_PORT,THE_BOT_ENGINE_CONTAINER_NAME,THE_BOT_IO_CONTAINER_NAME,THE_BOT_WEB_CONTAINER_NAME,THE_BOT_WHATSAPP_CONTAINER_NAME,HOKAN_BOT_INSTANCE_ID,HOKAN_EXTERNAL_HOST_IP,WEATHER_API_URL,THE_BOT_WEB_PUBLIC_BASE_URL,THE_BOT_MEDIA_STORAGE_HOST_DIR,THE_BOT_INTERNAL_API_TOKEN,THE_BOT_WEB_TRUSTED_PROXY_ADDRESSES,THE_BOT_WEB_CSP_REPORT_ONLY,THE_BOT_WEBUI_LINKS_ALLOWED_HOSTS,THE_BOT_NOTIFICATION_SIGNING_KEY,THE_BOT_WEB_MOBILE_FCM_ENABLED,FIREBASE_SERVICE_ACCOUNT_JSON_B64,WHATSAPP_WACLI_DIR,WACLI_SYNC_MAX_DB_SIZE
+          envs: THE_BOT_WATER_WATCH_STATION,THE_BOT_WATER_WATCH_USERNAME,THE_BOT_WATER_WATCH_INTERVAL_MINUTES,DEPLOY_SHA,DEPLOY_BRANCH,ENGINE_CHANGED,IO_CHANGED,WEB_CHANGED,WHATSAPP_CHANGED,HOKAN_NODE_CONTEXT_SECRET,HERMES_CHAT_BASE_URL,HERMES_MAIN_CHAT_BASE_URL,HERMES_DEVELOP_CHAT_BASE_URL,HERMES_CHAT_API_KEY,HERMES_AI_COMMAND_BASE_URL,HERMES_MAIN_AI_COMMAND_BASE_URL,HERMES_DEVELOP_AI_COMMAND_BASE_URL,HERMES_AI_COMMAND_API_KEY,HERMES_AI_COMMAND_MODEL,HERMES_AI_COMMAND_TIMEOUT_SECONDS,HERMES_AI_COMMAND_API_MODE,HERMES_CHAT_MODEL,HERMES_CHAT_TIMEOUT_SECONDS,HERMES_CHAT_API_MODE,HERMES_BASE_URL,HERMES_API_KEY,HERMES_MODEL,HERMES_TIMEOUT_SECONDS,HERMES_API_MODE,HERMES_MANAGER_MAIN_BASE_URL,HERMES_MANAGER_DEVELOP_BASE_URL,HERMES_MANAGER_TOKEN,WEATHER_API_KEY,YOUTUBE_API_KEY,DISCORD_SECRET,TELEGRAM_SECRET,WHATSAPP_WEBHOOK_SECRET,WHATSAPP_SEND_TOKEN,PUID,PGID,DEPLOY_WORKDIR,HOKAN_DATA_DIR,COMPOSE_PROJECT_NAME,THE_BOT_ENGINE_HOST_PORT,THE_BOT_IO_HOST_PORT,THE_BOT_WEB_HOST_PORT,THE_BOT_WEB_BIND_ADDRESS,THE_BOT_DEBUG_HOST_PORT,THE_BOT_ENGINE_CONTAINER_NAME,THE_BOT_IO_CONTAINER_NAME,THE_BOT_WEB_CONTAINER_NAME,THE_BOT_WHATSAPP_CONTAINER_NAME,HOKAN_BOT_INSTANCE_ID,WEATHER_API_URL,THE_BOT_WEB_PUBLIC_BASE_URL,THE_BOT_MEDIA_STORAGE_HOST_DIR,THE_BOT_INTERNAL_API_TOKEN,THE_BOT_WEB_TRUSTED_PROXY_ADDRESSES,THE_BOT_WEB_CSP_REPORT_ONLY,THE_BOT_WEBUI_LINKS_ALLOWED_HOSTS,THE_BOT_NOTIFICATION_SIGNING_KEY,THE_BOT_WEB_MOBILE_FCM_ENABLED,FIREBASE_SERVICE_ACCOUNT_JSON_B64,WHATSAPP_WACLI_DIR,WACLI_SYNC_MAX_DB_SIZE
           script: |
             cd "${DEPLOY_WORKDIR:-/home/hokan/the_bot}"
 
@@ -627,7 +631,6 @@ jobs:
             CI_PGID="$PGID"
             CI_HOKAN_DATA_DIR="$HOKAN_DATA_DIR"
             CI_HOKAN_BOT_INSTANCE_ID="$HOKAN_BOT_INSTANCE_ID"
-            CI_HOKAN_EXTERNAL_HOST_IP="$HOKAN_EXTERNAL_HOST_IP"
             CI_COMPOSE_PROJECT_NAME="$COMPOSE_PROJECT_NAME"
             CI_THE_BOT_ENGINE_HOST_PORT="$THE_BOT_ENGINE_HOST_PORT"
             CI_THE_BOT_IO_HOST_PORT="$THE_BOT_IO_HOST_PORT"
@@ -672,7 +675,6 @@ jobs:
             PGID="${CI_PGID:-${PGID:-1002}}"
             DOCKER_GID="$(stat -c '%g' /var/run/docker.sock 2>/dev/null || echo "${DOCKER_GID:-989}")"
             HOKAN_BOT_INSTANCE_ID="${CI_HOKAN_BOT_INSTANCE_ID:-${HOKAN_BOT_INSTANCE_ID:-$DEFAULT_HOKAN_BOT_INSTANCE_ID}}"
-            HOKAN_EXTERNAL_HOST_IP="${CI_HOKAN_EXTERNAL_HOST_IP:-${HOKAN_EXTERNAL_HOST_IP:-192.168.0.11}}"
 
             if [ "$ENGINE_CHANGED" = "true" ]; then
               ENGINE_IMAGE_TAG="$DEPLOY_SHA"
@@ -705,9 +707,9 @@ jobs:
               BRANCH_HERMES_CHAT_BASE_URL="$CI_HERMES_MAIN_CHAT_BASE_URL"
               BRANCH_HERMES_AI_COMMAND_BASE_URL="$CI_HERMES_MAIN_AI_COMMAND_BASE_URL"
             fi
-            HERMES_CHAT_BASE_URL="${BRANCH_HERMES_CHAT_BASE_URL:-${CI_HERMES_CHAT_BASE_URL:-${HERMES_CHAT_BASE_URL:-http://ubuntu-server.local:$DEFAULT_HERMES_CHAT_PORT}}}"
+            HERMES_CHAT_BASE_URL="${BRANCH_HERMES_CHAT_BASE_URL:-${CI_HERMES_CHAT_BASE_URL:-${HERMES_CHAT_BASE_URL:-http://192.168.0.33:$DEFAULT_HERMES_CHAT_PORT}}}"
             HERMES_CHAT_API_KEY="${CI_HERMES_CHAT_API_KEY:-${HERMES_CHAT_API_KEY:-${CI_HERMES_API_KEY:-${HERMES_API_KEY:-}}}}"
-            HERMES_AI_COMMAND_BASE_URL="${BRANCH_HERMES_AI_COMMAND_BASE_URL:-${CI_HERMES_AI_COMMAND_BASE_URL:-${HERMES_AI_COMMAND_BASE_URL:-http://ubuntu-server.local:$DEFAULT_HERMES_AI_COMMAND_PORT}}}"
+            HERMES_AI_COMMAND_BASE_URL="${BRANCH_HERMES_AI_COMMAND_BASE_URL:-${CI_HERMES_AI_COMMAND_BASE_URL:-${HERMES_AI_COMMAND_BASE_URL:-http://192.168.0.33:$DEFAULT_HERMES_AI_COMMAND_PORT}}}"
             HERMES_AI_COMMAND_API_KEY="${CI_HERMES_AI_COMMAND_API_KEY:-${HERMES_AI_COMMAND_API_KEY:-}}"
             HERMES_AI_COMMAND_MODEL="${CI_HERMES_AI_COMMAND_MODEL:-${HERMES_AI_COMMAND_MODEL:-hermes-ai-command}}"
             HERMES_AI_COMMAND_TIMEOUT_SECONDS="${CI_HERMES_AI_COMMAND_TIMEOUT_SECONDS:-${HERMES_AI_COMMAND_TIMEOUT_SECONDS:-120}}"
@@ -722,10 +724,10 @@ jobs:
             HERMES_API_MODE="${CI_HERMES_API_MODE:-${HERMES_API_MODE:-$HERMES_CHAT_API_MODE}}"
             case "$HOKAN_BOT_INSTANCE_ID" in
               hokan-main)
-                HERMES_MANAGER_BASE_URL="${CI_HERMES_MANAGER_MAIN_BASE_URL:-http://ubuntu-server.local:8651}"
+                HERMES_MANAGER_BASE_URL="${CI_HERMES_MANAGER_MAIN_BASE_URL:-http://192.168.0.33:8651}"
                 ;;
               hokan-develop|*)
-                HERMES_MANAGER_BASE_URL="${CI_HERMES_MANAGER_DEVELOP_BASE_URL:-http://ubuntu-server.local:8652}"
+                HERMES_MANAGER_BASE_URL="${CI_HERMES_MANAGER_DEVELOP_BASE_URL:-http://192.168.0.33:8652}"
                 ;;
             esac
             HERMES_MANAGER_TOKEN="${CI_HERMES_MANAGER_TOKEN:-${HERMES_MANAGER_TOKEN:-}}"
@@ -777,7 +779,6 @@ jobs:
               echo "THE_BOT_WATER_WATCH_INTERVAL_MINUTES=$THE_BOT_WATER_WATCH_INTERVAL_MINUTES"
               echo "HOKAN_DATA_DIR=$HOKAN_DATA_DIR"
               echo "HOKAN_BOT_INSTANCE_ID=$HOKAN_BOT_INSTANCE_ID"
-              echo "HOKAN_EXTERNAL_HOST_IP=$HOKAN_EXTERNAL_HOST_IP"
               echo "PUID=$PUID"
               echo "PGID=$PGID"
               echo "DOCKER_GID=$DOCKER_GID"
@@ -921,23 +922,25 @@ jobs:
         uses: actions/checkout@v5
       - name: Copy Hermes manager compose file
         env:
-          HERMES_SHARED_HOST: ${{ vars.HERMES_VM_HOST || 'ubuntu-server.local' }}
+          HERMES_SHARED_HOST: ${{ vars.HERMES_VM_HOST || 'docker.local' }}
           HERMES_SHARED_USER: ${{ vars.HERMES_VM_USER || 'hokan' }}
           HERMES_DEPLOY_WORKDIR: ${{ vars.HERMES_DEPLOY_WORKDIR || '/home/hokan/bot-hermes' }}
         run: |
-          scp docker-compose.hermes-manager.yml "${HERMES_SHARED_USER}@${HERMES_SHARED_HOST}:${HERMES_DEPLOY_WORKDIR}/docker-compose.hermes-manager.yml"
-          scp scripts/docker-maintenance.sh "${HERMES_SHARED_USER}@${HERMES_SHARED_HOST}:${HERMES_DEPLOY_WORKDIR}/docker-maintenance.sh"
+          bash scripts/ci/validate-hermes-target.sh "$HERMES_SHARED_HOST"
+          ssh -4 "${HERMES_SHARED_USER}@${HERMES_SHARED_HOST}" "mkdir -p '${HERMES_DEPLOY_WORKDIR}'"
+          scp -4 docker-compose.hermes-manager.yml "${HERMES_SHARED_USER}@${HERMES_SHARED_HOST}:${HERMES_DEPLOY_WORKDIR}/docker-compose.hermes-manager.yml"
+          scp -4 scripts/docker-maintenance.sh "${HERMES_SHARED_USER}@${HERMES_SHARED_HOST}:${HERMES_DEPLOY_WORKDIR}/docker-maintenance.sh"
       - name: Deploy Hermes manager
         env:
           DEPLOY_SHA: ${{ github.sha }}
           DEPLOY_BRANCH: ${{ github.ref_name }}
-          HERMES_SHARED_HOST: ${{ vars.HERMES_VM_HOST || 'ubuntu-server.local' }}
+          HERMES_SHARED_HOST: ${{ vars.HERMES_VM_HOST || 'docker.local' }}
           HERMES_SHARED_USER: ${{ vars.HERMES_VM_USER || 'hokan' }}
           HERMES_DEPLOY_WORKDIR: ${{ vars.HERMES_DEPLOY_WORKDIR || '/home/hokan/bot-hermes' }}
           VM_GH_TOKEN: ${{ secrets.VM_GH_TOKEN }}
           HERMES_MANAGER_TOKEN: ${{ secrets.HERMES_MANAGER_TOKEN }}
           HERMES_MANAGER_ALLOWED_BACKEND_ORIGINS: ${{ vars.HERMES_MANAGER_ALLOWED_BACKEND_ORIGINS || 'http://192.168.0.60:8081' }}
-          HERMES_MANAGER_BIND_ADDRESS: ${{ vars.HERMES_MANAGER_BIND_ADDRESS || '192.168.0.11' }}
+          HERMES_MANAGER_BIND_ADDRESS: 192.168.0.33
           HERMES_MANAGER_LOCAL_CREDENTIAL_KEY: ${{ secrets.HERMES_MANAGER_LOCAL_CREDENTIAL_KEY }}
         run: |
           case "$DEPLOY_BRANCH" in
@@ -963,7 +966,7 @@ jobs:
 
           printf -v QUOTED_BIND '%q' "$HERMES_MANAGER_BIND_ADDRESS"
           printf -v QUOTED_ORIGINS '%q' "$HERMES_MANAGER_ALLOWED_BACKEND_ORIGINS"
-          ssh "${HERMES_SHARED_USER}@${HERMES_SHARED_HOST}" "
+          ssh -4 "${HERMES_SHARED_USER}@${HERMES_SHARED_HOST}" "
             cd '${HERMES_DEPLOY_WORKDIR}' &&
             bash ./docker-maintenance.sh --cleanup &&
             export HERMES_MANAGER_BIND_ADDRESS=$QUOTED_BIND &&
@@ -1007,12 +1010,13 @@ jobs:
 
       - name: Build and deploy Hermes gateway on shared host
         env:
-          HERMES_SHARED_HOST: ${{ vars.HERMES_VM_HOST || 'ubuntu-server.local' }}
+          HERMES_SHARED_HOST: ${{ vars.HERMES_VM_HOST || 'docker.local' }}
           HERMES_SHARED_USER: ${{ vars.HERMES_VM_USER || 'hokan' }}
           HERMES_DEPLOY_WORKDIR: ${{ vars.HERMES_DEPLOY_WORKDIR || '/home/hokan/bot-hermes' }}
           HERMES_REPO_URL: ${{ vars.HERMES_REPO_URL || 'https://github.com/NousResearch/hermes-agent.git' }}
-          HERMES_REPO_REF: ${{ vars.HERMES_REPO_REF || 'main' }}
+          HERMES_REPO_REF: ${{ vars.HERMES_REPO_REF || 'b88d0007c9d0037a1ec3daa2477bd4f79eaf566b' }}
         run: |
+          bash scripts/ci/validate-hermes-target.sh "$HERMES_SHARED_HOST"
           if [ "${{ github.ref_name }}" = "main" ]; then
             HERMES_INSTANCE="main"
             HERMES_SERVICE_NAME="bot-hermes-main"
@@ -1029,6 +1033,9 @@ jobs:
             --profiles "${HERMES_PROFILES}" \
             --repo-url "${HERMES_REPO_URL}" \
             --repo-ref "${HERMES_REPO_REF}" \
+            --public-host 192.168.0.33 \
+            --bind-address 192.168.0.33 \
+            --image "bot-hermes-agent:${HERMES_INSTANCE}" \
             --build \
             --start \
             --verify
