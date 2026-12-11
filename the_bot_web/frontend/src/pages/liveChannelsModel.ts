@@ -1,6 +1,6 @@
 import type { LiveChannel, LiveChannelEvent, LiveChannelUser } from '../api/liveChannels';
 
-export type OpenChannel = Pick<LiveChannel, 'echoToAlias' | 'label' | 'connectionType' | 'sendAllowed' | 'adminAllowed' | 'modeAllowed'>;
+export type OpenChannel = Pick<LiveChannel, 'echoToAlias' | 'label' | 'connectionType' | 'sendAllowed' | 'adminAllowed' | 'modeAllowed' | 'mediaUploadEnabled'>;
 
 export const maxMessageLength = 900;
 
@@ -15,6 +15,7 @@ export function openChannelFromLiveChannel(channel: LiveChannel): OpenChannel {
     sendAllowed: channel.sendAllowed,
     adminAllowed: channel.adminAllowed,
     modeAllowed: channel.modeAllowed,
+    mediaUploadEnabled: channel.mediaUploadEnabled,
   };
 }
 
@@ -115,6 +116,7 @@ export function readOpenChannels(storage: Storage = window.sessionStorage): Open
           sendAllowed: channel.sendAllowed === true,
           adminAllowed: channel.adminAllowed === true,
           modeAllowed: channel.modeAllowed === true,
+          mediaUploadEnabled: channel.mediaUploadEnabled === true,
         }));
   } catch {
     return [];

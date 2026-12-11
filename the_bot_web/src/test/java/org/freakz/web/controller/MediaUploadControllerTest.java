@@ -20,6 +20,7 @@ import org.freakz.common.users.ChannelPermissionUtil;
 import org.freakz.web.channels.ChannelAccessService;
 import org.freakz.web.livechannels.LiveChannelCatalogService;
 import org.freakz.web.livechannels.LiveChannelCatalogService.LiveChannelCatalogItem;
+import org.freakz.web.media.MediaUploadService;
 import org.freakz.web.security.BotUserPrincipal;
 import org.freakz.web.security.SecurityConfig;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,7 +56,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = {MediaUploadController.class, MediaController.class})
-@Import({SecurityConfig.class, ChannelAccessService.class})
+@Import({SecurityConfig.class, ChannelAccessService.class, MediaUploadService.class})
 class MediaUploadControllerTest {
   private static final String API = "/api/web/media-uploads";
   private static final LiveChannelCatalogItem IRC = new LiveChannelCatalogItem("IRC-TEST", "IRC · #test",

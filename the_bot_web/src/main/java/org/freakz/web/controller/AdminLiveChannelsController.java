@@ -20,6 +20,8 @@ import org.freakz.web.config.AdminConnectionConfigService;
 import org.freakz.web.config.AdminConnectionConfigService.LiveChannelSettingsApplyResponse;
 import org.freakz.web.config.AdminConnectionConfigService.LiveChannelSettingsDto;
 import org.freakz.web.livechannels.LiveChannelCatalogService;
+import org.freakz.web.media.MediaUploadService;
+import org.freakz.web.media.MediaUploadService.UploadResult;
 import org.freakz.web.security.BotUserPrincipal;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpHeaders;
@@ -38,6 +40,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -52,6 +55,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -70,6 +74,7 @@ public class AdminLiveChannelsController {
   private final ChannelAccessService accessService;
   private final LiveChannelCatalogService catalogService;
   private final AdminConnectionConfigService configService;
+  private final MediaUploadService mediaUploadService;
   private final HttpClient streamingHttpClient;
 
   @Autowired
@@ -78,13 +83,15 @@ public class AdminLiveChannelsController {
       RestConnectionManagerClient connectionManagerClient,
       ChannelAccessService accessService,
       LiveChannelCatalogService catalogService,
-      AdminConnectionConfigService configService) {
+      AdminConnectionConfigService configService,
+      MediaUploadService mediaUploadService) {
     this(
         engineClient,
         connectionManagerClient,
         accessService,
         catalogService,
         configService,
+        mediaUploadService,
         HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(3))
             .build());
@@ -96,12 +103,14 @@ public class AdminLiveChannelsController {
       ChannelAccessService accessService,
       LiveChannelCatalogService catalogService,
       AdminConnectionConfigService configService,
+      MediaUploadService mediaUploadService,
       HttpClient streamingHttpClient) {
     this.engineClient = engineClient;
     this.connectionManagerClient = connectionManagerClient;
     this.accessService = accessService;
     this.catalogService = catalogService;
     this.configService = configService;
+    this.mediaUploadService = mediaUploadService;
     this.streamingHttpClient = streamingHttpClient;
   }
 
@@ -109,16 +118,21 @@ public class AdminLiveChannelsController {
   public LiveChannelsResponse channels(@AuthenticationPrincipal BotUserPrincipal principal) {
     List<LiveChannelResponse> channels = catalogService.publicChannels().stream()
         .filter(channel -> accessService.canView(principal, channel.connectionType(), channel.echoToAlias()))
-        .map(channel -> new LiveChannelResponse(
-            channel.echoToAlias(),
-            channel.label(),
-            channel.connectionType(),
-            channel.network(),
-            channel.channelType(),
-            accessService.canSend(principal, channel.connectionType(), channel.echoToAlias()),
-            accessService.canAdmin(principal, channel.connectionType(), channel.echoToAlias()),
-            "irc".equals(accessService.connectionKey(channel.connectionType()))
-                && accessService.canMode(principal, channel.connectionType(), channel.echoToAlias())))
+        .map(channel -> {
+          LiveChannelSettingsDto channelSettings = configService.readChannelSettingsOrNull(
+              channel.connectionType(), channel.network(), channel.echoToAlias());
+          return new LiveChannelResponse(
+              channel.echoToAlias(),
+              channel.label(),
+              channel.connectionType(),
+              channel.network(),
+              channel.channelType(),
+              accessService.canSend(principal, channel.connectionType(), channel.echoToAlias()),
+              accessService.canAdmin(principal, channel.connectionType(), channel.echoToAlias()),
+              "irc".equals(accessService.connectionKey(channel.connectionType()))
+                  && accessService.canMode(principal, channel.connectionType(), channel.echoToAlias()),
+              channelSettings != null && channelSettings.mediaUploadEnabled());
+        })
         .toList();
     return new LiveChannelsResponse(channels);
   }
@@ -156,7 +170,29 @@ public class AdminLiveChannelsController {
             request.resolveUrls(),
             request.captureResolvedUrls(),
             request.captureImages(),
-            request.showCapturedUrl()));
+            request.showCapturedUrl(),
+            request.mediaUploadEnabled()));
+  }
+
+  @PostMapping(value = "/media", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  @ResponseStatus(HttpStatus.CREATED)
+  public UploadResult uploadMedia(
+      @AuthenticationPrincipal BotUserPrincipal principal,
+      @RequestParam String echoToAlias,
+      @RequestParam("file") MultipartFile file,
+      @RequestParam(defaultValue = "") String caption) {
+    String alias = trim(echoToAlias);
+    if (alias.isBlank()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Channel alias is required");
+    }
+    LiveChannelCatalogService.LiveChannelCatalogItem channel = liveChannel(alias);
+    accessService.requireSend(principal, channel.connectionType(), alias);
+    LiveChannelSettingsDto channelSettings = configService.readChannelSettingsOrNull(
+        channel.connectionType(), channel.network(), alias);
+    if (channelSettings == null || !channelSettings.mediaUploadEnabled()) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Media upload is not enabled for this channel");
+    }
+    return mediaUploadService.storeAndAnnounce(principal, channel, file, caption);
   }
 
   @GetMapping("/topic")
@@ -445,7 +481,8 @@ public class AdminLiveChannelsController {
       String channelType,
       boolean sendAllowed,
       boolean adminAllowed,
-      boolean modeAllowed) {
+      boolean modeAllowed,
+      boolean mediaUploadEnabled) {
   }
 
   public record LiveChannelSettingsUpdateRequest(
@@ -455,10 +492,19 @@ public class AdminLiveChannelsController {
       boolean resolveUrls,
       boolean captureResolvedUrls,
       boolean captureImages,
-      boolean showCapturedUrl) {
+      boolean showCapturedUrl,
+      boolean mediaUploadEnabled) {
+    public LiveChannelSettingsUpdateRequest(String echoToAlias, boolean publicAiEnabled,
+        boolean allowAnonymousAiCommands, boolean resolveUrls, boolean captureResolvedUrls, boolean captureImages,
+        boolean showCapturedUrl) {
+      this(echoToAlias, publicAiEnabled, allowAnonymousAiCommands, resolveUrls, captureResolvedUrls, captureImages,
+          showCapturedUrl, false);
+    }
+
     public LiveChannelSettingsUpdateRequest(String echoToAlias, boolean publicAiEnabled,
         boolean allowAnonymousAiCommands, boolean resolveUrls, boolean captureResolvedUrls, boolean captureImages) {
-      this(echoToAlias, publicAiEnabled, allowAnonymousAiCommands, resolveUrls, captureResolvedUrls, captureImages, false);
+      this(echoToAlias, publicAiEnabled, allowAnonymousAiCommands, resolveUrls, captureResolvedUrls, captureImages,
+          false, false);
     }
   }
 
@@ -503,6 +549,11 @@ public class AdminLiveChannelsController {
   public ErrorResponse badRequest(RuntimeException e) {
     Throwable cause = e.getCause();
     return new ErrorResponse(e.getMessage(), cause == null ? null : cause.getMessage());
+  }
+
+  @ExceptionHandler(ResponseStatusException.class)
+  public ResponseEntity<Map<String, String>> statusError(ResponseStatusException error) {
+    return ResponseEntity.status(error.getStatusCode()).body(Map.of("message", String.valueOf(error.getReason())));
   }
 
   private static void forwardSse(InputStream inputStream, SseEmitter emitter) throws IOException {

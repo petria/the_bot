@@ -1,4 +1,4 @@
-import { getJson, postJson, putJson } from './client';
+import { getJson, postJson, postMultipart, putJson } from './client';
 
 export type LiveChannelDirection = 'INBOUND' | 'WEB_OUTBOUND';
 
@@ -32,6 +32,7 @@ export type LiveChannel = {
   sendAllowed: boolean;
   adminAllowed: boolean;
   modeAllowed: boolean;
+  mediaUploadEnabled: boolean;
 };
 
 export type LiveChannelSettings = {
@@ -41,6 +42,13 @@ export type LiveChannelSettings = {
   captureResolvedUrls: boolean;
   captureImages: boolean;
   showCapturedUrl: boolean;
+  mediaUploadEnabled: boolean;
+};
+
+export type LiveChannelMediaUploadResponse = {
+  url: string;
+  expiresAt?: string;
+  announcement: 'not_requested' | 'sent' | 'failed';
 };
 
 export type LiveChannelSettingsApplyResponse = {
@@ -173,6 +181,18 @@ export async function sendLiveChannelMessage(echoToAlias: string, message: strin
     echoToAlias,
     message,
   });
+}
+
+export async function uploadLiveChannelMedia(
+  echoToAlias: string,
+  file: File,
+  caption: string,
+): Promise<LiveChannelMediaUploadResponse> {
+  const data = new FormData();
+  data.append('echoToAlias', echoToAlias);
+  data.append('file', file);
+  data.append('caption', caption);
+  return postMultipart<LiveChannelMediaUploadResponse>('/api/web/live-channels/media', data);
 }
 
 export async function setLiveChannelIrcOperatorMode(

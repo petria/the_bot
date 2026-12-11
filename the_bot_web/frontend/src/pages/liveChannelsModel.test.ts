@@ -95,6 +95,7 @@ describe('live channel view model', () => {
       sendAllowed: true,
       adminAllowed: false,
       modeAllowed: false,
+      mediaUploadEnabled: false,
     }]);
     expect(hasSavedOpenChannels(storage)).toBe(true);
     expect(readActiveAlias(storage)).toBe('IRC-TEST');

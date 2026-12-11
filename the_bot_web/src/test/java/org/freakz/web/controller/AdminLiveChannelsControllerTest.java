@@ -19,26 +19,35 @@ import org.freakz.common.model.users.User;
 import org.freakz.common.spring.rest.RestConnectionManagerClient;
 import org.freakz.common.spring.rest.RestEngineClient;
 import org.freakz.common.users.BotPermission;
+import org.freakz.common.users.ChannelPermissionUtil;
 import org.freakz.web.channels.ChannelAccessService;
 import org.freakz.web.config.AdminConnectionConfigService;
+import org.freakz.web.config.AdminConnectionConfigService.LiveChannelSettingsDto;
 import org.freakz.web.livechannels.LiveChannelCatalogService;
+import org.freakz.web.media.MediaUploadService;
 import org.freakz.web.security.BotUserPrincipal;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.net.URI;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class AdminLiveChannelsControllerTest {
@@ -153,7 +162,8 @@ class AdminLiveChannelsControllerTest {
         connectionManagerClient,
         new ChannelAccessService(),
         mock(LiveChannelCatalogService.class),
-        mock(AdminConnectionConfigService.class));
+        mock(AdminConnectionConfigService.class),
+        mock(MediaUploadService.class));
 
     ChannelUsersByEchoToAliasResponse response = controller.users(principal("petria"), "IRC-HOKANDEV");
 
@@ -177,7 +187,8 @@ class AdminLiveChannelsControllerTest {
         connectionManagerClient,
         new ChannelAccessService(),
         catalogService,
-        mock(AdminConnectionConfigService.class));
+        mock(AdminConnectionConfigService.class),
+        mock(MediaUploadService.class));
 
     IrcOperatorModeResponse response = controller.setIrcOperatorMode(
         principal("petria", "channel.mode.irc.irc-hokandev"),
@@ -199,7 +210,8 @@ class AdminLiveChannelsControllerTest {
         mock(RestConnectionManagerClient.class),
         new ChannelAccessService(),
         catalogService,
-        mock(AdminConnectionConfigService.class));
+        mock(AdminConnectionConfigService.class),
+        mock(MediaUploadService.class));
 
     assertThatThrownBy(() -> controller.setIrcOperatorMode(
         principal("viewer", BotPermission.WEB_USER, "channels.view.irc.irc-hokandev"),
@@ -221,7 +233,8 @@ class AdminLiveChannelsControllerTest {
         connectionManagerClient,
         new ChannelAccessService(),
         catalogService,
-        mock(AdminConnectionConfigService.class));
+        mock(AdminConnectionConfigService.class),
+        mock(MediaUploadService.class));
 
     AdminLiveChannelsController.LiveChannelTopicResponse response = controller.topic(
         principal("petria"), "IRC-HOKANDEV");
@@ -242,7 +255,8 @@ class AdminLiveChannelsControllerTest {
         connectionManagerClient,
         new ChannelAccessService(),
         ircCatalog(),
-        mock(AdminConnectionConfigService.class));
+        mock(AdminConnectionConfigService.class),
+        mock(MediaUploadService.class));
 
     AdminLiveChannelsController.LiveChannelTopicResponse response = controller.topic(
         principal("viewer", BotPermission.WEB_USER, "channels.view.irc.irc-hokandev"),
@@ -262,7 +276,8 @@ class AdminLiveChannelsControllerTest {
         mock(RestConnectionManagerClient.class),
         new ChannelAccessService(),
         ircCatalog(),
-        mock(AdminConnectionConfigService.class));
+        mock(AdminConnectionConfigService.class),
+        mock(MediaUploadService.class));
 
     IrcTopicSetResponse response = controller.saveTopic(
         principal("petria"),
@@ -284,7 +299,8 @@ class AdminLiveChannelsControllerTest {
         mock(RestConnectionManagerClient.class),
         new ChannelAccessService(),
         catalogService,
-        mock(AdminConnectionConfigService.class));
+        mock(AdminConnectionConfigService.class),
+        mock(MediaUploadService.class));
 
     assertThatThrownBy(() -> controller.topic(principal("petria"), "DISCORD-TEST"))
         .isInstanceOf(ResponseStatusException.class)
@@ -304,7 +320,8 @@ class AdminLiveChannelsControllerTest {
         new IrcModeSetResponse("IRC-HOKANDEV", "#hokandev", true, "+nst", null));
     AdminLiveChannelsController controller = new AdminLiveChannelsController(
         engineClient, connectionManagerClient, new ChannelAccessService(), ircCatalog(),
-        mock(AdminConnectionConfigService.class));
+        mock(AdminConnectionConfigService.class),
+        mock(MediaUploadService.class));
 
     AdminLiveChannelsController.LiveChannelModeResponse state = controller.mode(
         principal("petria"), "IRC-HOKANDEV");
@@ -315,6 +332,105 @@ class AdminLiveChannelsControllerTest {
     assertThat(state.editable()).isTrue();
     assertThat(response.modes()).isEqualTo("+nst");
     verify(engineClient).setIrcModesFromWeb(new IrcModeWebSetRequest("IRC-HOKANDEV", "+nst", "petria"));
+  }
+
+  @Test
+  void channelsExposeConfiguredMediaUploadFlag() {
+    LiveChannelCatalogService catalogService = mock(LiveChannelCatalogService.class);
+    when(catalogService.publicChannels()).thenReturn(List.of(
+        new LiveChannelCatalogService.LiveChannelCatalogItem(
+            "IRC-HOKANDEV", "#hokandev", "IRC_CONNECTION", "IRCNet", "channel")));
+    AdminConnectionConfigService configService = mock(AdminConnectionConfigService.class);
+    when(configService.readChannelSettingsOrNull("IRC_CONNECTION", "IRCNet", "IRC-HOKANDEV"))
+        .thenReturn(new LiveChannelSettingsDto(false, false, false, false, false, false, true));
+    AdminLiveChannelsController controller = new AdminLiveChannelsController(
+        mock(RestEngineClient.class),
+        mock(RestConnectionManagerClient.class),
+        new ChannelAccessService(),
+        catalogService,
+        configService,
+        mock(MediaUploadService.class));
+
+    AdminLiveChannelsController.LiveChannelsResponse response = controller.channels(principal("petria"));
+
+    assertThat(response.channels()).singleElement()
+        .satisfies(channel -> assertThat(channel.mediaUploadEnabled()).isTrue());
+  }
+
+  @Test
+  void settingsSavePersistsMediaUploadFlag() {
+    AdminConnectionConfigService configService = mock(AdminConnectionConfigService.class);
+    AdminLiveChannelsController controller = new AdminLiveChannelsController(
+        mock(RestEngineClient.class),
+        mock(RestConnectionManagerClient.class),
+        new ChannelAccessService(),
+        ircCatalog(),
+        configService,
+        mock(MediaUploadService.class));
+
+    controller.saveSettings(principal("petria"),
+        new AdminLiveChannelsController.LiveChannelSettingsUpdateRequest(
+            "IRC-HOKANDEV", true, false, false, false, false, false, true));
+
+    ArgumentCaptor<LiveChannelSettingsDto> captor = ArgumentCaptor.forClass(LiveChannelSettingsDto.class);
+    verify(configService).saveAndApplyChannelSettings(
+        eq("IRC_CONNECTION"), eq("IRCNet"), eq("IRC-HOKANDEV"), captor.capture());
+    assertThat(captor.getValue().mediaUploadEnabled()).isTrue();
+  }
+
+  @Test
+  void mediaUploadRequiresEnabledToggleAndSendPermission() {
+    AdminConnectionConfigService configService = mock(AdminConnectionConfigService.class);
+    when(configService.readChannelSettingsOrNull("IRC_CONNECTION", "IRCNet", "IRC-HOKANDEV"))
+        .thenReturn(new LiveChannelSettingsDto(false, false, false, false, false, false, false));
+    MediaUploadService mediaUploadService = mock(MediaUploadService.class);
+    AdminLiveChannelsController controller = new AdminLiveChannelsController(
+        mock(RestEngineClient.class),
+        mock(RestConnectionManagerClient.class),
+        new ChannelAccessService(),
+        ircCatalog(),
+        configService,
+        mediaUploadService);
+
+    assertThatThrownBy(() -> controller.uploadMedia(principal("petria"), "IRC-HOKANDEV", photo(), ""))
+        .isInstanceOf(ResponseStatusException.class)
+        .extracting("statusCode.value")
+        .isEqualTo(403);
+    assertThatThrownBy(() -> controller.uploadMedia(
+        principal("viewer", BotPermission.WEB_USER,
+            ChannelPermissionUtil.viewPermission("irc", "IRC-HOKANDEV")),
+        "IRC-HOKANDEV", photo(), ""))
+        .isInstanceOf(ResponseStatusException.class)
+        .extracting("statusCode.value")
+        .isEqualTo(403);
+    verifyNoInteractions(mediaUploadService);
+  }
+
+  @Test
+  void mediaUploadStoresAndAnnouncesWhenChannelToggleEnabled() {
+    AdminConnectionConfigService configService = mock(AdminConnectionConfigService.class);
+    when(configService.readChannelSettingsOrNull("IRC_CONNECTION", "IRCNet", "IRC-HOKANDEV"))
+        .thenReturn(new LiveChannelSettingsDto(false, false, false, false, false, false, true));
+    MediaUploadService mediaUploadService = mock(MediaUploadService.class);
+    when(mediaUploadService.storeAndAnnounce(any(), any(), any(), any()))
+        .thenReturn(new MediaUploadService.UploadResult("https://bot.test/m/abc123", Instant.now(), "sent"));
+    AdminLiveChannelsController controller = new AdminLiveChannelsController(
+        mock(RestEngineClient.class),
+        mock(RestConnectionManagerClient.class),
+        new ChannelAccessService(),
+        ircCatalog(),
+        configService,
+        mediaUploadService);
+    MockMultipartFile file = photo();
+
+    MediaUploadService.UploadResult response = controller.uploadMedia(principal("petria"), "IRC-HOKANDEV", file, "look");
+
+    assertThat(response.announcement()).isEqualTo("sent");
+    verify(mediaUploadService).storeAndAnnounce(any(BotUserPrincipal.class), any(), same(file), eq("look"));
+  }
+
+  private MockMultipartFile photo() {
+    return new MockMultipartFile("file", "example.png", "image/png", new byte[] {1, 2, 3});
   }
 
   private LiveChannelCatalogService ircCatalog() {
@@ -331,7 +447,8 @@ class AdminLiveChannelsControllerTest {
         mock(RestConnectionManagerClient.class),
         new ChannelAccessService(),
         mock(LiveChannelCatalogService.class),
-        mock(AdminConnectionConfigService.class));
+        mock(AdminConnectionConfigService.class),
+        mock(MediaUploadService.class));
   }
 
   private BotUserPrincipal principal(String username) {

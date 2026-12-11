@@ -271,6 +271,30 @@ class AdminConnectionConfigServiceTest {
   }
 
   @Test
+  void liveChannelSettingsRoundTripMediaUploadFlag() throws Exception {
+    TestFiles files = writeConfig();
+    AdminConnectionConfigService service = serviceFor(files.bootstrapFile());
+
+    service.saveAndApplyChannelSettings(
+        "IRC_CONNECTION",
+        "IRCDEV",
+        "IRC-HOKANDEV2",
+        new LiveChannelSettingsDto(true, false, false, false, false, false, true));
+
+    assertThat(service.readChannelSettings("IRC_CONNECTION", "IRCDEV", "IRC-HOKANDEV2").mediaUploadEnabled()).isTrue();
+    assertThat(Files.readString(files.runtimeConfigFile())).contains("\"mediaUploadEnabled\" : true");
+  }
+
+  @Test
+  void mediaUploadFlagDefaultsToFalseForExistingChannels() throws Exception {
+    TestFiles files = writeConfig();
+    AdminConnectionConfigService service = serviceFor(files.bootstrapFile());
+
+    assertThat(service.readChannelSettings("IRC_CONNECTION", "IRCDEV", "IRC-HOKANDEV2").mediaUploadEnabled()).isFalse();
+    assertThat(service.readChannelSettingsOrNull("IRC_CONNECTION", "IRCDEV", "IRC-MISSING")).isNull();
+  }
+
+  @Test
   void saveAndApplyUsesChannelApplyForChannelToggleChanges() throws Exception {
     TestFiles files = writeConfig();
     RecordingServerConfigClient serverConfigClient = new RecordingServerConfigClient();
