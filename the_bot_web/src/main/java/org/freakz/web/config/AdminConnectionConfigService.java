@@ -124,6 +124,11 @@ public class AdminConnectionConfigService {
     return settingsFrom(channel);
   }
 
+  public LiveChannelSettingsDto readChannelSettingsOrNull(String connectionType, String network, String echoToAlias) {
+    ChannelDto channel = findConfiguredChannel(readConfig().config(), connectionType, network, echoToAlias);
+    return channel == null ? null : settingsFrom(channel);
+  }
+
   public synchronized LiveChannelSettingsApplyResponse saveAndApplyChannelSettings(
       String connectionType,
       String network,
@@ -370,7 +375,8 @@ public class AdminConnectionConfigService {
           item.path("manageMode").asBoolean(false),
           text(item, "modes"),
           item.path("commandsEnabled").asBoolean(true),
-          item.path("showCapturedUrl").asBoolean(false)));
+          item.path("showCapturedUrl").asBoolean(false),
+          item.path("mediaUploadEnabled").asBoolean(false)));
     }
     return channels;
   }
@@ -521,7 +527,8 @@ public class AdminConnectionConfigService {
         source.manageMode(),
         normalizeModes(source.modes()),
         source.commandsEnabled(),
-        source.showCapturedUrl());
+        source.showCapturedUrl(),
+        source.mediaUploadEnabled());
   }
 
   private List<ChannelDto> appendChannel(List<ChannelDto> channels, ChannelDto channel) {
@@ -724,7 +731,8 @@ public class AdminConnectionConfigService {
         channel.manageMode(),
         channel.modes(),
         channel.commandsEnabled(),
-        settings.showCapturedUrl());
+        settings.showCapturedUrl(),
+        settings.mediaUploadEnabled());
   }
 
   private LiveChannelSettingsDto settingsFrom(ChannelDto channel) {
@@ -734,7 +742,8 @@ public class AdminConnectionConfigService {
         channel.resolveUrls(),
         channel.captureResolvedUrls(),
         channel.captureImages(),
-        Boolean.TRUE.equals(channel.showCapturedUrl()));
+        Boolean.TRUE.equals(channel.showCapturedUrl()),
+        Boolean.TRUE.equals(channel.mediaUploadEnabled()));
   }
 
   private boolean isConnectionType(String actual, String expected) {
@@ -846,7 +855,8 @@ public class AdminConnectionConfigService {
             channel.manageMode(),
             normalizeModes(channel.modes()),
             channel.commandsEnabled(),
-            channel.showCapturedUrl()))
+            channel.showCapturedUrl(),
+            channel.mediaUploadEnabled()))
         .toList();
   }
 
@@ -967,6 +977,7 @@ public class AdminConnectionConfigService {
       item.put("captureResolvedUrls", channel.captureResolvedUrls());
       item.put("captureImages", channel.captureImages());
       item.put("showCapturedUrl", Boolean.TRUE.equals(channel.showCapturedUrl()));
+      item.put("mediaUploadEnabled", Boolean.TRUE.equals(channel.mediaUploadEnabled()));
       item.put("manageOperators", channel.manageOperators());
       item.put("echoIrcActivity", channel.echoIrcActivity());
       item.put("manageTopic", channel.manageTopic());
@@ -1121,10 +1132,17 @@ public class AdminConnectionConfigService {
       boolean resolveUrls,
       boolean captureResolvedUrls,
       boolean captureImages,
-      boolean showCapturedUrl) {
+      boolean showCapturedUrl,
+      boolean mediaUploadEnabled) {
+    public LiveChannelSettingsDto(boolean publicAiEnabled, boolean allowAnonymousAiCommands,
+        boolean resolveUrls, boolean captureResolvedUrls, boolean captureImages, boolean showCapturedUrl) {
+      this(publicAiEnabled, allowAnonymousAiCommands, resolveUrls, captureResolvedUrls, captureImages,
+          showCapturedUrl, false);
+    }
+
     public LiveChannelSettingsDto(boolean publicAiEnabled, boolean allowAnonymousAiCommands,
         boolean resolveUrls, boolean captureResolvedUrls, boolean captureImages) {
-      this(publicAiEnabled, allowAnonymousAiCommands, resolveUrls, captureResolvedUrls, captureImages, false);
+      this(publicAiEnabled, allowAnonymousAiCommands, resolveUrls, captureResolvedUrls, captureImages, false, false);
     }
   }
 
@@ -1189,7 +1207,8 @@ public class AdminConnectionConfigService {
       boolean manageMode,
       String modes,
       Boolean commandsEnabled,
-      Boolean showCapturedUrl) {
+      Boolean showCapturedUrl,
+      Boolean mediaUploadEnabled) {
 
     public ChannelDto(String id, String description, String name, String type, String echoToAlias,
         List<String> echoToAliases, boolean joinOnStart, boolean publicAiEnabled,
@@ -1200,7 +1219,7 @@ public class AdminConnectionConfigService {
       this(id, description, name, type, echoToAlias, echoToAliases, joinOnStart, publicAiEnabled,
           allowAnonymousAiCommands, resolveUrls, alertMessages, captureResolvedUrls, captureImages,
           captureImageToAliases, manageOperators, echoIrcActivity, manageTopic, topic,
-          manageMode, modes, commandsEnabled, false);
+          manageMode, modes, commandsEnabled, false, false);
     }
 
     public ChannelDto(

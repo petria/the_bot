@@ -1,6 +1,6 @@
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveChannelsPage } from './LiveChannelsPage';
@@ -26,6 +26,7 @@ const liveApi = vi.hoisted(() => ({
   saveAndApplyLiveChannelSettings: vi.fn(),
   sendLiveChannelMessage: vi.fn(),
   setLiveChannelIrcOperatorMode: vi.fn(),
+  uploadLiveChannelMedia: vi.fn(),
 }));
 
 const meApi = vi.hoisted(() => ({ getMe: vi.fn() }));
@@ -79,6 +80,7 @@ const channel: LiveChannel = {
   sendAllowed: true,
   adminAllowed: true,
   modeAllowed: true,
+  mediaUploadEnabled: false,
 };
 
 const viewOnlyChannel: LiveChannel = {
@@ -97,7 +99,29 @@ const settings: LiveChannelSettings = {
   captureResolvedUrls: false,
   captureImages: false,
   showCapturedUrl: false,
+  mediaUploadEnabled: false,
 };
+
+function pastedImage(name = 'pasted.png'): File {
+  return new File([new Uint8Array([137, 80, 78, 71, 13, 10])], name, { type: 'image/png' });
+}
+
+function pasteImage(target: Element, file: File) {
+  fireEvent.paste(target, {
+    clipboardData: {
+      items: [{ kind: 'file', type: file.type, getAsFile: () => file }],
+    },
+  });
+}
+
+function transcriptPanel(): Element {
+  const output = screen.getByLabelText('IRC-TEST live output');
+  const panel = output.closest('.live-channel-transcript');
+  if (!panel) {
+    throw new Error('Live channel transcript panel was not rendered');
+  }
+  return panel;
+}
 
 const topic: LiveChannelTopic = {
   echoToAlias: 'IRC-TEST',
@@ -170,6 +194,16 @@ beforeEach(() => {
     writable: true,
     value: FakeEventSource,
   });
+  Object.defineProperty(URL, 'createObjectURL', {
+    configurable: true,
+    writable: true,
+    value: vi.fn(() => 'blob:pasted-media'),
+  });
+  Object.defineProperty(URL, 'revokeObjectURL', {
+    configurable: true,
+    writable: true,
+    value: vi.fn(),
+  });
   liveApi.getLiveChannels.mockResolvedValue([channel]);
   liveApi.getLiveChannelEventStreamUrl.mockReturnValue('/api/web/live-channels/stream?echoToAlias=IRC-TEST&afterId=0');
   liveApi.getLiveChannelUsers.mockResolvedValue([
@@ -197,6 +231,10 @@ beforeEach(() => {
   });
   liveApi.saveAndApplyLiveChannelSettings.mockResolvedValue({ status: 'OK', settings });
   liveApi.sendLiveChannelMessage.mockResolvedValue({ sent: true, sentTo: '#test', message: 'hello' });
+  liveApi.uploadLiveChannelMedia.mockResolvedValue({
+    url: 'https://bot.test/m/abc123',
+    announcement: 'sent',
+  });
   liveApi.setLiveChannelIrcOperatorMode.mockResolvedValue({
     echoToAlias: channel.echoToAlias,
     botHasOperator: true,
@@ -391,6 +429,96 @@ describe('LiveChannelsPage', () => {
     await waitFor(() => expect(liveApi.saveAndApplyLiveChannelSettings).toHaveBeenCalledWith(
       'IRC-TEST', { ...settings, captureImages: true, showCapturedUrl: true },
     ));
+  });
+
+  it('saves the media upload toggle with the channel settings', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Channel settings for IRC-TEST' }));
+    const mediaUpload = await screen.findByRole('switch', { name: /Media upload/ });
+    expect(mediaUpload).not.toBeChecked();
+    await user.click(mediaUpload);
+    await user.click(screen.getByRole('button', { name: 'Save and apply' }));
+
+    await waitFor(() => expect(liveApi.saveAndApplyLiveChannelSettings).toHaveBeenCalledWith(
+      'IRC-TEST', { ...settings, mediaUploadEnabled: true },
+    ));
+  });
+
+  it('previews a pasted image and sends it with the caption when media upload is enabled', async () => {
+    const user = userEvent.setup();
+    liveApi.getLiveChannels.mockResolvedValue([{ ...channel, mediaUploadEnabled: true }]);
+    renderPage();
+    await screen.findByLabelText('IRC-TEST live output');
+
+    const file = pastedImage();
+    pasteImage(transcriptPanel(), file);
+
+    expect(await screen.findByText('pasted.png')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('IRC-TEST media caption'), 'look at this');
+    await user.click(screen.getByRole('button', { name: 'Send image' }));
+
+    await waitFor(() => expect(liveApi.uploadLiveChannelMedia).toHaveBeenCalledWith('IRC-TEST', file, 'look at this'));
+    await waitFor(() => {
+      const output = screen.getByLabelText('IRC-TEST live output') as HTMLTextAreaElement;
+      expect(output.value).toContain('system> media sent to IRC-TEST: https://bot.test/m/abc123');
+    });
+    expect(screen.queryByRole('button', { name: 'Send image' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the pasted image preview for retry when the upload fails', async () => {
+    const user = userEvent.setup();
+    liveApi.getLiveChannels.mockResolvedValue([{ ...channel, mediaUploadEnabled: true }]);
+    liveApi.uploadLiveChannelMedia.mockRejectedValueOnce(new Error('upload exploded'));
+    renderPage();
+    await screen.findByLabelText('IRC-TEST live output');
+
+    pasteImage(transcriptPanel(), pastedImage());
+    expect(await screen.findByText('pasted.png')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Send image' }));
+
+    expect(await screen.findByText('Could not send image')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send image' })).toBeEnabled();
+  });
+
+  it('discards the pasted image preview on cancel', async () => {
+    const user = userEvent.setup();
+    liveApi.getLiveChannels.mockResolvedValue([{ ...channel, mediaUploadEnabled: true }]);
+    renderPage();
+    await screen.findByLabelText('IRC-TEST live output');
+
+    pasteImage(transcriptPanel(), pastedImage());
+    expect(await screen.findByText('pasted.png')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByText('pasted.png')).not.toBeInTheDocument();
+    expect(liveApi.uploadLiveChannelMedia).not.toHaveBeenCalled();
+  });
+
+  it('ignores pasted images when the channel media upload toggle is off', async () => {
+    renderPage();
+    await screen.findByLabelText('IRC-TEST live output');
+
+    pasteImage(transcriptPanel(), pastedImage());
+    expect(screen.queryByRole('button', { name: 'Send image' })).not.toBeInTheDocument();
+    expect(liveApi.uploadLiveChannelMedia).not.toHaveBeenCalled();
+  });
+
+  it('ignores pasted images on a view-only channel even when media upload is enabled', async () => {
+    liveApi.getLiveChannels.mockResolvedValue([{ ...viewOnlyChannel, mediaUploadEnabled: true }]);
+    renderPage({
+      connectionType: 'IRC',
+      network: 'IRCNet',
+      echoToAlias: viewOnlyChannel.echoToAlias,
+      label: viewOnlyChannel.label,
+    });
+
+    await screen.findByText('You have view-only access to this channel.');
+    const viewPanel = screen.getByLabelText('IRC-VIEW live output').closest('.live-channel-transcript') as Element;
+    pasteImage(viewPanel, pastedImage());
+    expect(screen.queryByRole('button', { name: 'Send image' })).not.toBeInTheDocument();
+    expect(liveApi.uploadLiveChannelMedia).not.toHaveBeenCalled();
   });
 
   it('connects to SSE, appends events once, and reports stream failures', async () => {

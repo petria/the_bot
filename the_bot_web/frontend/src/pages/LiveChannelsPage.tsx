@@ -7,6 +7,7 @@ import {
   Checkbox,
   Collapse,
   Group,
+  Image,
   Loader,
   Select,
   SimpleGrid,
@@ -22,7 +23,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CornerDownLeft, MessageSquare, Plus, Save, Settings, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Dispatch, SetStateAction } from 'react';
+import type { ClipboardEvent as ReactClipboardEvent, Dispatch, SetStateAction } from 'react';
 import { ApiError } from '../api/client';
 import {
   getLiveChannelEventStreamUrl,
@@ -36,6 +37,7 @@ import {
   saveAndApplyLiveChannelSettings,
   sendLiveChannelMessage,
   setLiveChannelIrcOperatorMode,
+  uploadLiveChannelMedia,
   type LiveChannel,
   type LiveChannelEvent,
   type LiveChannelSettings,
@@ -60,6 +62,12 @@ import {
 type ChannelLine = {
   id: number;
   text: string;
+};
+
+type PendingMedia = {
+  file: File;
+  previewUrl: string;
+  caption: string;
 };
 
 const openChannelsStorageKey = 'the-bot-live-channels-open';
@@ -98,6 +106,7 @@ export function LiveChannelsPage({ homeChannel }: { homeChannel?: UserHomeChanne
           sendAllowed: false,
           adminAllowed: false,
           modeAllowed: false,
+          mediaUploadEnabled: false,
           connectionType: null,
         };
     setOpenChannels((current) => [...current, channel]);
@@ -143,6 +152,7 @@ export function LiveChannelsPage({ homeChannel }: { homeChannel?: UserHomeChanne
             sendAllowed: allowedChannel.sendAllowed,
             adminAllowed: allowedChannel.adminAllowed,
             modeAllowed: allowedChannel.modeAllowed,
+            mediaUploadEnabled: allowedChannel.mediaUploadEnabled,
           };
         }));
   }, [homeChannel?.echoToAlias, liveChannelsQuery.data]);
@@ -270,12 +280,15 @@ function LiveChannelTab({ channel }: { channel: OpenChannel }) {
   const [topicDirty, setTopicDirty] = useState(false);
   const [modeDraft, setModeDraft] = useState('');
   const [modeDirty, setModeDirty] = useState(false);
+  const [pendingMedia, setPendingMedia] = useState<PendingMedia | null>(null);
   const outputRef = useRef<HTMLTextAreaElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const nextIdRef = useRef(2);
   const latestEventIdRef = useRef(0);
   const seenEventIdsRef = useRef(new Set<number>());
+  const pendingMediaRef = useRef<PendingMedia | null>(null);
   const trimmedMessage = message.trim();
+  const canPasteMedia = channel.mediaUploadEnabled && channel.sendAllowed;
 
   const usersQuery = useQuery({
     queryKey: ['live-channel-users', channel.echoToAlias],
@@ -404,6 +417,29 @@ function LiveChannelTab({ channel }: { channel: OpenChannel }) {
     },
   });
 
+  const mediaUploadMutation = useMutation({
+    mutationFn: ({ file, caption }: { file: File; caption: string }) =>
+        uploadLiveChannelMedia(channel.echoToAlias, file, caption),
+    onSuccess: (result) => {
+      appendLine(`system> media sent to ${channel.echoToAlias}: ${result.url}`);
+      if (result.announcement === 'failed') {
+        appendLine('system> channel announcement failed; the link is stored but was not posted');
+      }
+      clearPendingMedia();
+    },
+  });
+
+  useEffect(() => {
+    pendingMediaRef.current = pendingMedia;
+  }, [pendingMedia]);
+
+  useEffect(() => () => {
+    const current = pendingMediaRef.current;
+    if (current) {
+      URL.revokeObjectURL(current.previewUrl);
+    }
+  }, []);
+
   useEffect(() => {
     const availableNicks = new Set(channelUsers
         .map((user) => user.nick?.trim().toLowerCase())
@@ -502,6 +538,35 @@ function LiveChannelTab({ channel }: { channel: OpenChannel }) {
     window.setTimeout(() => {
       inputRef.current?.focus();
     }, 0);
+  }
+
+  function clearPendingMedia() {
+    setPendingMedia((current) => {
+      if (current) {
+        URL.revokeObjectURL(current.previewUrl);
+      }
+      return null;
+    });
+  }
+
+  function handleMediaPaste(event: ReactClipboardEvent<HTMLDivElement>) {
+    if (!canPasteMedia || mediaUploadMutation.isPending) {
+      return;
+    }
+    const imageItem = Array.from(event.clipboardData?.items ?? [])
+        .find((item) => item.kind === 'file' && item.type.startsWith('image/'));
+    const file = imageItem?.getAsFile();
+    if (!file) {
+      return;
+    }
+    event.preventDefault();
+    mediaUploadMutation.reset();
+    setPendingMedia((current) => {
+      if (current) {
+        URL.revokeObjectURL(current.previewUrl);
+      }
+      return { file, previewUrl: URL.createObjectURL(file), caption: '' };
+    });
   }
 
   return (
@@ -617,6 +682,17 @@ function LiveChannelTab({ channel }: { channel: OpenChannel }) {
                           )}
                         />
                       ) : null}
+                      <Switch
+                        label="Media upload"
+                        description="Let users with send access paste images here and post them to this channel."
+                        checked={settingsDraft.mediaUploadEnabled}
+                        disabled={saveSettingsMutation.isPending}
+                        onChange={(event) => updateSettingsDraft(
+                          setSettingsDraft,
+                          { mediaUploadEnabled: event.currentTarget.checked },
+                          saveSettingsMutation.reset,
+                        )}
+                      />
                     </SimpleGrid>
                     <Group justify="flex-end">
                       <Button
@@ -745,7 +821,7 @@ function LiveChannelTab({ channel }: { channel: OpenChannel }) {
         ) : null}
 
         <div className="live-channel-panel">
-          <Stack gap="md" className="live-channel-transcript">
+          <Stack gap="md" className="live-channel-transcript" onPaste={handleMediaPaste}>
             <Textarea
               ref={outputRef}
               aria-label={`${channel.echoToAlias} live output`}
@@ -755,6 +831,59 @@ function LiveChannelTab({ channel }: { channel: OpenChannel }) {
               autosize={false}
               minRows={18}
             />
+
+            {pendingMedia ? (
+              <Card withBorder radius="sm" className="live-channel-media-preview">
+                <Group gap="md" align="flex-start" wrap="wrap">
+                  <Image
+                    src={pendingMedia.previewUrl}
+                    alt={pendingMedia.file.name}
+                    fit="contain"
+                    w={120}
+                    h={120}
+                    style={{ borderRadius: 4 }}
+                  />
+                  <Stack gap="xs" style={{ flex: '1 1 240px' }}>
+                    <Text size="sm" fw={500} truncate="end">{pendingMedia.file.name}</Text>
+                    <TextInput
+                      aria-label={`${channel.echoToAlias} media caption`}
+                      label="Caption"
+                      placeholder="Optional caption"
+                      maxLength={1000}
+                      value={pendingMedia.caption}
+                      onChange={(event) => {
+                        const caption = event.currentTarget.value;
+                        setPendingMedia((current) => (current ? { ...current, caption } : current));
+                      }}
+                    />
+                    {mediaUploadMutation.isError ? (
+                      <Alert color="red" variant="light" icon={<AlertTriangle size={18} />} title="Could not send image">
+                        <Text>
+                          {mediaUploadMutation.error instanceof ApiError
+                              ? mediaUploadMutation.error.message
+                              : mediaUploadMutation.error.message}
+                        </Text>
+                      </Alert>
+                    ) : null}
+                    <Group gap="sm">
+                      <Button
+                        leftSection={<CornerDownLeft size={18} />}
+                        loading={mediaUploadMutation.isPending}
+                        onClick={() => mediaUploadMutation.mutate({
+                          file: pendingMedia.file,
+                          caption: pendingMedia.caption.trim(),
+                        })}
+                      >
+                        Send image
+                      </Button>
+                      <Button variant="subtle" disabled={mediaUploadMutation.isPending} onClick={clearPendingMedia}>
+                        Cancel
+                      </Button>
+                    </Group>
+                  </Stack>
+                </Group>
+              </Card>
+            ) : null}
 
             <Group gap="sm" align="flex-end" wrap="nowrap" className="console-input-row">
               <TextInput
