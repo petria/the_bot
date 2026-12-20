@@ -1,6 +1,8 @@
 package org.freakz.engine.controller;
 
+import org.freakz.common.enums.TopCountsEnum;
 import org.freakz.common.model.connectionmanager.SendMessageByEchoToAliasResponse;
+import org.freakz.common.model.stats.LiveCountsSnapshot;
 import org.freakz.common.model.engine.EngineRequest;
 import org.freakz.common.model.engine.EngineResponse;
 import org.freakz.common.model.engine.aicommand.AiCommandConfigResponse;
@@ -49,6 +51,7 @@ import org.freakz.engine.services.irc.IrcModeManagementService;
 import org.freakz.engine.services.notifications.PrivateChatAlertService;
 import org.freakz.engine.services.notifications.WebLoginSecurityAlertService;
 import org.freakz.engine.services.notifications.UserNotifyRuleService;
+import org.freakz.engine.services.topcounter.LiveCountEventService;
 import org.freakz.engine.services.topcounter.TopCountService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -98,6 +101,7 @@ public class EngineController {
 
   private final BotEngine botEngine;
   private final TopCountService countService;
+  private final LiveCountEventService liveCountEventService;
 
   private final UsersService usersService;
 
@@ -139,9 +143,11 @@ public class EngineController {
       PrivateChatAlertService privateChatAlertService,
       MediaStorageSettingsService mediaStorageSettingsService,
       IrcOperatorManagementService ircOperatorManagementService,
-      IrcTopicManagementService ircTopicManagementService) {
+      IrcTopicManagementService ircTopicManagementService,
+      LiveCountEventService liveCountEventService) {
     this.botEngine = botEngine;
     this.countService = countService;
+    this.liveCountEventService = liveCountEventService;
     this.usersService = usersService;
     this.connectionManagerService = connectionManagerService;
     this.configService = configService;
@@ -311,6 +317,56 @@ public class EngineController {
     return emitter;
   }
 
+  @GetMapping("/internal/live-counts")
+  public ResponseEntity<LiveCountsSnapshot> getLiveCounts(
+      @RequestParam String network,
+      @RequestParam String counterKey) {
+    TopCountsEnum counter = liveCountCounter(counterKey);
+    return ResponseEntity.ok(liveCountEventService.getSnapshot(
+        liveCountPart(network, "Network"),
+        counter));
+  }
+
+  @GetMapping(value = "/internal/live-counts/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+  public SseEmitter streamLiveCounts(
+      @RequestParam String network,
+      @RequestParam String counterKey) {
+    String normalizedNetwork = liveCountPart(network, "Network");
+    TopCountsEnum counter = liveCountCounter(counterKey);
+    SseEmitter emitter = new SseEmitter(0L);
+    try {
+      emitter.send(SseEmitter.event().comment("connected"));
+    } catch (IOException e) {
+      emitter.completeWithError(e);
+      return emitter;
+    }
+    LiveCountEventService.LiveCountSubscription subscription = liveCountEventService.subscribe(
+        normalizedNetwork,
+        counter,
+        event -> {
+          try {
+            emitter.send(SseEmitter.event().name("snapshot").data(event));
+          } catch (IOException | IllegalStateException e) {
+            emitter.completeWithError(e);
+          }
+        });
+    ScheduledFuture<?> heartbeat = liveChannelSseHeartbeatExecutor.scheduleAtFixedRate(() -> {
+      try {
+        emitter.send(SseEmitter.event().comment("heartbeat"));
+      } catch (IOException | IllegalStateException e) {
+        emitter.completeWithError(e);
+      }
+    }, 25, 25, TimeUnit.SECONDS);
+    Runnable cleanup = () -> {
+      heartbeat.cancel(true);
+      subscription.close();
+    };
+    emitter.onCompletion(cleanup);
+    emitter.onTimeout(cleanup);
+    emitter.onError(error -> cleanup.run());
+    return emitter;
+  }
+
   @PostMapping("/internal/live-channels/send")
   public ResponseEntity<?> sendLiveChannelMessage(@RequestBody LiveChannelSendRequest request) {
     String echoToAlias = trim(request == null ? null : request.echoToAlias());
@@ -401,6 +457,22 @@ public class EngineController {
 
   private String trim(String value) {
     return value == null ? "" : value.trim();
+  }
+
+  private TopCountsEnum liveCountCounter(String counterKey) {
+    TopCountsEnum counter = TopCountsEnum.getByKeyOrPrettyName(trim(counterKey));
+    if (counter == null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown live count counter");
+    }
+    return counter;
+  }
+
+  private String liveCountPart(String value, String label) {
+    String trimmed = trim(value);
+    if (trimmed.isBlank()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, label + " is required");
+    }
+    return trimmed;
   }
 
   @GetMapping("/internal/ai-commands")

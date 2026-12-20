@@ -25,6 +25,7 @@ public enum ServiceRequestType {
   GenerateGluggaCountsPage,
   GenerateGluggaWeekdayPage,
   GenerateGluggaStreakPage,
+  GenerateLiveCountsPage,
 
   ChannelOpRequest,
 

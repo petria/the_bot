@@ -464,6 +464,10 @@ body,
     display: none;
   }
 
+  .generated-counts-table-scroll {
+    display: none;
+  }
+
   .generated-counts-cards {
     display: flex;
   }

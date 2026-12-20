@@ -135,6 +135,20 @@ public class DataValuesRepositoryImpl extends RepositoryBaseImpl
   }
 
   @Override
+  public List<DataValues> findAllByNetworkAndKeyNameIsLike(String network, String keyLike) {
+    List<DataValues> matching = new ArrayList<>();
+    for (DataNodeBase node : getDataValues()) {
+      DataValues values = (DataValues) node;
+      boolean matchNetwork = values.getNetwork().equalsIgnoreCase(network);
+      boolean matchKey = values.getKeyName().matches(keyLike);
+      if (matchNetwork && matchKey) {
+        matching.add(values);
+      }
+    }
+    return matching;
+  }
+
+  @Override
   public DataValues findByNickAndChannelAndNetworkAndKeyName(
       String nick, String channel, String network, String key) {
     for (DataNodeBase node : getDataValues()) {

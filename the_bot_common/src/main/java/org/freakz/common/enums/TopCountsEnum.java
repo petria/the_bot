@@ -78,6 +78,20 @@ public enum TopCountsEnum {
     return null;
   }
 
+  public static TopCountsEnum getByKeyOrPrettyName(String value) {
+    if (value == null) {
+      return null;
+    }
+    String normalized = value.trim();
+    for (TopCountsEnum e : values()) {
+      if (e.getKeyName().equalsIgnoreCase(normalized)
+          || e.getPrettyName().equalsIgnoreCase(normalized)) {
+        return e;
+      }
+    }
+    return null;
+  }
+
   public String getRegex() {
     return regex;
   }

@@ -1,6 +1,7 @@
 package org.freakz.common.spring.rest;
 
 import org.freakz.common.model.engine.system.SystemSettings;
+import org.freakz.common.model.stats.LiveCountsSnapshot;
 
 import org.freakz.common.model.engine.EngineRequest;
 import org.freakz.common.model.engine.EngineResponse;
@@ -161,6 +162,28 @@ public class RestEngineClient {
         .queryParam("echoToAlias", echoToAlias)
         .queryParam("afterId", afterId)
         .build()
+        .toUri();
+  }
+
+  public ResponseEntity<LiveCountsSnapshot> getLiveCounts(
+      String network, String counterKey) {
+    URI uri = UriComponentsBuilder
+        .fromUriString(baseUrl + "/internal/live-counts")
+        .queryParam("network", network)
+        .queryParam("counterKey", counterKey)
+        .build()
+        .encode()
+        .toUri();
+    return restTemplate.getForEntity(uri, LiveCountsSnapshot.class);
+  }
+
+  public URI liveCountStreamUri(String network, String counterKey) {
+    return UriComponentsBuilder
+        .fromUriString(baseUrl + "/internal/live-counts/stream")
+        .queryParam("network", network)
+        .queryParam("counterKey", counterKey)
+        .build()
+        .encode()
         .toUri();
   }
 

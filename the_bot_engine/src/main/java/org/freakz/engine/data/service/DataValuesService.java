@@ -15,6 +15,8 @@ public interface DataValuesService {
 
   List<DataValuesModel> getDataValuesAsc(String channel, String network, String key);
 
+  List<DataValuesModel> getDataValuesAscForNetwork(String network, String key);
+
   List<DataValuesModel> getDataValuesDesc(String channel, String network, String key);
 
   String getValue(String nick, String channel, String network, String key);

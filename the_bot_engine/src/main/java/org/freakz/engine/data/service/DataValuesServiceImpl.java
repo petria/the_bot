@@ -189,6 +189,38 @@ public class DataValuesServiceImpl implements DataValuesService, DataSavingServi
   }
 
   @Override
+  public List<DataValuesModel> getDataValuesAscForNetwork(String network, String key) {
+    String keyLike = key + ".*";
+    List<DataValues> modelsList =
+        dataValuesRepository.findAllByNetworkAndKeyNameIsLike(network, keyLike);
+    Map<String, DataValuesModel> combinedMap = combineNetworkCounters(modelsList, key);
+    List<DataValuesModel> dataValues = new ArrayList<>(combinedMap.values());
+    dataValues.sort(
+        Comparator.comparingInt((DataValuesModel value) -> Integer.parseInt(value.getValue()))
+            .reversed());
+    return dataValues;
+  }
+
+  private Map<String, DataValuesModel> combineNetworkCounters(
+      List<DataValues> modelsList, String key) {
+    Map<String, DataValuesModel> combinedMap = new HashMap<>();
+    for (DataValues value : modelsList) {
+      String mapKey =
+          value.getNick().toLowerCase(Locale.ROOT)
+              + "_"
+              + value.getNetwork().toLowerCase(Locale.ROOT);
+      DataValuesModel combined = combinedMap.get(mapKey);
+      if (combined == null) {
+        combined = new DataValuesModel(value.getNick(), null, value.getNetwork(), key, "0");
+        combinedMap.put(mapKey, combined);
+      }
+      combined.addToNumberValue(Integer.parseInt(value.getValue()));
+      combined.setValue(String.valueOf(combined.getNumberValue()));
+    }
+    return combinedMap;
+  }
+
+  @Override
   //    @Transactional(readOnly = true)
   public List<DataValuesModel> getDataValuesDesc(String channel, String network, String key) {
     String keyLike = key + "%";

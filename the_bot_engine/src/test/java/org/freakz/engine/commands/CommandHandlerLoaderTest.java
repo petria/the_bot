@@ -100,6 +100,16 @@ class CommandHandlerLoaderTest {
   }
 
   @Test
+  void includesLiveStatsPageCommand() throws Exception {
+    CommandHandlerLoader loader = new CommandHandlerLoader("DEV", "HokanDEV");
+
+    assertThat(loader.getHandlersMap()).containsKey("main::livestats");
+    assertThat(loader.getMatchingCommandHandlers(null, "!livestats"))
+        .extracting(handler -> handler.getClass().getSimpleName())
+        .isEqualTo("LivestatsCmd");
+  }
+
+  @Test
   void registersCurrentCommandsUnderMainProvider() throws Exception {
     CommandHandlerLoader loader = new CommandHandlerLoader("DEV", "HokanDEV");
 
