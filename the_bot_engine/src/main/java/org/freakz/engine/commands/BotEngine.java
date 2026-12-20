@@ -431,7 +431,7 @@ public class BotEngine {
           if (sendProcessingIndicator) {
             startProcessingIndicator(request);
           }
-          reply = abstractCmd.executeCommand(request, results);
+          reply = commandHandlerLoader.executeCommand(abstractCmd, request, results);
 
         } catch (Exception e) {
           reply = "Command failed: " + e.getMessage();

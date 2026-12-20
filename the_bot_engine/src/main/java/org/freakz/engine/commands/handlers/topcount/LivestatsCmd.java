@@ -7,6 +7,7 @@ import com.martiansoftware.jsap.UnflaggedOption;
 import org.freakz.common.enums.TopCountsEnum;
 import org.freakz.common.model.engine.EngineRequest;
 import org.freakz.engine.commands.annotations.HokanCommandHandler;
+import org.freakz.engine.commands.annotations.HokanPrivateCommand;
 import org.freakz.engine.commands.api.AbstractCmd;
 import org.freakz.engine.dto.generated.GeneratedPageResponse;
 import org.freakz.engine.services.api.ServiceRequestType;
@@ -14,6 +15,7 @@ import org.freakz.engine.services.api.ServiceRequestType;
 import static org.freakz.engine.commands.util.StaticArgumentStrings.ARG_TOP_KEY;
 
 @HokanCommandHandler
+@HokanPrivateCommand
 public class LivestatsCmd extends AbstractCmd {
 
   @Override

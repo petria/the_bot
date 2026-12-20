@@ -12,12 +12,14 @@ import org.freakz.common.model.users.User;
 import org.freakz.common.model.users.UserChatIdentity;
 import org.freakz.common.users.IrcClaimTokenStore;
 import org.freakz.engine.commands.annotations.HokanCommandHandler;
+import org.freakz.engine.commands.annotations.HokanPrivateCommand;
 import org.freakz.engine.commands.api.AbstractCmd;
 
 import java.nio.file.Path;
 import java.util.Optional;
 
 @HokanCommandHandler
+@HokanPrivateCommand(message = "IRC claim tokens must be used in a private IRC message to the bot.")
 public class ClaimCmd extends AbstractCmd {
 
   private static final String ARG_TOKEN = "token";
@@ -30,7 +32,7 @@ public class ClaimCmd extends AbstractCmd {
 
   @Override
   public String executeCommand(EngineRequest request, JSAPResult results) {
-    if (!"irc".equalsIgnoreCase(request.getChatProtocol()) || !request.isPrivateChannel()) {
+    if (!"irc".equalsIgnoreCase(request.getChatProtocol())) {
       return "IRC claim tokens must be used in a private IRC message to the bot.";
     }
     if (request.getFromSenderId() == null || request.getFromSenderId().isBlank()) {

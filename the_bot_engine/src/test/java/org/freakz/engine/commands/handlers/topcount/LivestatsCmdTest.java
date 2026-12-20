@@ -2,6 +2,7 @@ package org.freakz.engine.commands.handlers.topcount;
 
 import org.freakz.common.model.engine.EngineRequest;
 import org.freakz.engine.commands.BotEngine;
+import org.freakz.engine.commands.CommandHandlerLoader;
 import org.freakz.engine.dto.generated.GeneratedPageResponse;
 import org.freakz.engine.services.HokanServices;
 import org.freakz.engine.services.api.ServiceRequest;
@@ -39,7 +40,8 @@ class LivestatsCmdTest {
         .isPrivateChannel(true)
         .build();
 
-    String reply = command.executeCommand(request, command.getJsap().parse(""));
+    CommandHandlerLoader loader = new CommandHandlerLoader("DEV", "HokanDEV");
+    String reply = loader.executeCommand(command, request, command.getJsap().parse(""));
 
     assertThat(reply).contains("https://bot-web.example/generated/page-1?token=secret-token");
     ArgumentCaptor<ServiceRequest> requestCaptor = ArgumentCaptor.forClass(ServiceRequest.class);
