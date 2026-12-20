@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -95,6 +96,18 @@ class BotEngineChannelCommandGateTest {
   }
 
   @Test
+  void rejectsPrivateOnlyCommandInChannel() throws Exception {
+    CommandInvocationStatsService statsService = newStats();
+    BotEngine botEngine = botEngine(statsService, configWithChannel(
+        Channel.builder().echoToAlias("DISCORD-GENERAL").commandsEnabled(true).build()));
+
+    String reply = botEngine.handleEngineRequest(channelRequest("!livestats"), true)
+        .getReplyMessage();
+
+    assertThat(reply).isEqualTo("This command can only be used in a private message.");
+  }
+
+  @Test
   void answersCommandsFromNonChatCallersWithoutChannelConfig() throws Exception {
     CommandInvocationStatsService statsService = newStats();
     BotEngine botEngine = botEngine(statsService, TheBotConfig.builder()
@@ -149,6 +162,10 @@ class BotEngineChannelCommandGateTest {
     when(usersService.findAll()).thenReturn(List.of());
     when(usersService.getNotKnownUser()).thenReturn(unknownUser);
 
+    ReplyOutputService replyOutputService = mock(ReplyOutputService.class);
+    when(replyOutputService.formatReply(any(), anyString()))
+        .thenAnswer(invocation -> invocation.getArgument(1));
+
     AiCommandRegistryService aiCommandRegistryService = mock(AiCommandRegistryService.class);
     when(aiCommandRegistryService.resolve(anyString())).thenReturn(Optional.empty());
     when(aiCommandRegistryService.resolveAny(anyString())).thenReturn(Optional.empty());
@@ -160,7 +177,7 @@ class BotEngineChannelCommandGateTest {
         mock(UrlResolutionService.class),
         null,
         mock(PrivateChatAlertService.class),
-        mock(ReplyOutputService.class),
+        replyOutputService,
         statsService,
         aiCommandRegistryService,
         mock(HermesAiCommandService.class),

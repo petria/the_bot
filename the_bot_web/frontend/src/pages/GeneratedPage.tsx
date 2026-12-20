@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { getGeneratedPage, type GeneratedPageResponse } from '../api/generatedPages';
+import { LiveCountsPage } from './LiveCountsPage';
 
 interface GluggaCountRow {
   rank: number;
@@ -102,7 +103,7 @@ export function GeneratedPage() {
         ) : null}
         {pageQuery.isLoading ? <Loader /> : null}
         {pageQuery.isError ? <GeneratedPageError error={pageQuery.error} /> : null}
-        {pageQuery.data ? <GeneratedPageRenderer page={pageQuery.data} /> : null}
+        {pageQuery.data ? <GeneratedPageRenderer page={pageQuery.data} id={id || ''} token={token} /> : null}
       </Stack>
     </Box>
   );
@@ -110,7 +111,10 @@ export function GeneratedPage() {
 
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-function GeneratedPageRenderer({ page }: { page: GeneratedPageResponse }) {
+function GeneratedPageRenderer({ page, id, token }: { page: GeneratedPageResponse; id: string; token: string }) {
+  if (page.componentType === 'LiveCountsPage') {
+    return <LiveCountsPage page={page} id={id} token={token} />;
+  }
   if (page.componentType === 'GluggaCountsPage') {
     return <GluggaCountsPage page={page} />;
   }

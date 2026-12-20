@@ -38,11 +38,16 @@ public class TopCountService {
 
   private final BotEngine botEngine;
   private final DataValuesService dataValuesService;
+  private final LiveCountEventService liveCountEventService;
 
   @Autowired
-  public TopCountService(BotEngine botEngine, DataValuesService dataValuesService) {
+  public TopCountService(
+      BotEngine botEngine,
+      DataValuesService dataValuesService,
+      LiveCountEventService liveCountEventService) {
     this.botEngine = botEngine;
     this.dataValuesService = dataValuesService;
+    this.liveCountEventService = liveCountEventService;
   }
 
   private void processReply(EngineRequest eRequest, String reply) {
@@ -116,6 +121,11 @@ public class TopCountService {
 
       //            log.debug("{} {} count: {}", key, nick, value);
       dataValuesService.setValue(nick, channel, network, keyWithTime, value);
+      try {
+        liveCountEventService.publish(channel, network, countEnum);
+      } catch (RuntimeException e) {
+        log.error("Could not publish live count update", e);
+      }
 
       PositionChange newPos = getNickPosition(channel, network, countEnum.getKeyName(), nick);
 

@@ -1,5 +1,8 @@
 package org.freakz.engine.commands;
 
+import org.freakz.common.model.engine.EngineRequest;
+import org.freakz.engine.commands.handlers.ClaimCmd;
+import org.freakz.engine.commands.handlers.topcount.LivestatsCmd;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -97,6 +100,46 @@ class CommandHandlerLoaderTest {
     assertThat(loader.getHandlersMap()).containsKey("main::gentest");
     assertThat(loader.getHandlersMap()).containsKey("main::gentest2");
     assertThat(loader.getHandlersMap()).containsKey("main::gentest3");
+  }
+
+  @Test
+  void includesLiveStatsPageCommand() throws Exception {
+    CommandHandlerLoader loader = new CommandHandlerLoader("DEV", "HokanDEV");
+
+    assertThat(loader.getHandlersMap()).containsKey("main::livestats");
+    assertThat(loader.getMatchingCommandHandlers(null, "!livestats"))
+        .extracting(handler -> handler.getClass().getSimpleName())
+        .isEqualTo("LivestatsCmd");
+  }
+
+  @Test
+  void rejectsAnnotatedPrivateCommandInChannel() throws Exception {
+    CommandHandlerLoader loader = new CommandHandlerLoader("DEV", "HokanDEV");
+    LivestatsCmd command = new LivestatsCmd();
+    command.abstractInitCommandOptions();
+    EngineRequest request = EngineRequest.builder()
+        .command("!livestats")
+        .isPrivateChannel(false)
+        .build();
+
+    String reply = loader.executeCommand(command, request, command.getJsap().parse(""));
+
+    assertThat(reply).isEqualTo("This command can only be used in a private message.");
+  }
+
+  @Test
+  void usesAnnotationMessageForPrivateCommand() throws Exception {
+    CommandHandlerLoader loader = new CommandHandlerLoader("DEV", "HokanDEV");
+    ClaimCmd command = new ClaimCmd();
+    command.abstractInitCommandOptions();
+    EngineRequest request = EngineRequest.builder()
+        .command("!claim token")
+        .isPrivateChannel(false)
+        .build();
+
+    String reply = loader.executeCommand(command, request, command.getJsap().parse("token"));
+
+    assertThat(reply).isEqualTo("IRC claim tokens must be used in a private IRC message to the bot.");
   }
 
   @Test

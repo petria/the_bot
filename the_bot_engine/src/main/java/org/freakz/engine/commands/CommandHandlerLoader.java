@@ -1,10 +1,13 @@
 package org.freakz.engine.commands;
 
+import com.martiansoftware.jsap.JSAPResult;
 import org.freakz.common.exception.InitializeFailedException;
 import org.freakz.common.exception.InvalidAnnotationException;
+import org.freakz.common.model.engine.EngineRequest;
 import org.freakz.common.users.BotPermission;
 import org.freakz.engine.commands.annotations.HokanAdminCommand;
 import org.freakz.engine.commands.annotations.HokanDEVCommand;
+import org.freakz.engine.commands.annotations.HokanPrivateCommand;
 import org.freakz.engine.commands.api.AbstractCmd;
 import org.freakz.engine.commands.api.HokanCmd;
 import org.freakz.engine.commands.providers.CommandProvider;
@@ -146,6 +149,15 @@ public class CommandHandlerLoader {
       return hokanCmd;
     }
     return null;
+  }
+
+  public String executeCommand(HokanCmd command, EngineRequest request, JSAPResult results) {
+    HokanPrivateCommand privateCommand =
+        command.getClass().getAnnotation(HokanPrivateCommand.class);
+    if (privateCommand != null && (request == null || !request.isPrivateChannel())) {
+      return privateCommand.message();
+    }
+    return command.executeCommand(request, results);
   }
 
   public List<AbstractCmd> getMatchingCommandInstances(String command) {

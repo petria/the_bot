@@ -13,6 +13,8 @@ public interface DataValuesRepository extends DataBaseRepository<DataValues> {
   List<DataValues> findAllByChannelAndNetworkAndKeyNameIsLike(
       String channel, String network, String keyLike);
 
+  List<DataValues> findAllByNetworkAndKeyNameIsLike(String network, String keyLike);
+
   DataValues findByNickAndChannelAndNetworkAndKeyName(
       String nick, String channel, String network, String key);
 
