@@ -35,6 +35,8 @@ class MediaStorageSettingsServiceTest {
     assertThat(settings.publicUrlPrefix()).isEqualTo("https://bot.example/media");
     assertThat(settings.maxFileSizeMb()).isEqualTo(25);
     assertThat(settings.retentionDays()).isEqualTo(30);
+    assertThat(settings.urlMetadataDir()).isEqualTo("/runtime/url-metadata");
+    assertThat(settings.urlMetadataMigration()).isFalse();
   }
 
   @Test

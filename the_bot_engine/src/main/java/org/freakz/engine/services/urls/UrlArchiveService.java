@@ -2,6 +2,7 @@ package org.freakz.engine.services.urls;
 
 import java.net.URI;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 
 import org.freakz.common.chat.ChatIdentityUtil;
@@ -47,7 +48,7 @@ public class UrlArchiveService {
         return;
       }
       int retentionDays = settings.retentionDays() == null ? 30 : settings.retentionDays();
-      new UrlArchiveStore(Path.of(settings.storageDir()), jsonMapper).create(
+      urlArchiveStore(settings).create(
           url.toString(),
           resolution == null ? null : resolution.provider(),
           resolution == null ? null : resolution.title(),
@@ -68,5 +69,17 @@ public class UrlArchiveService {
       log.warn("Unable to archive URL {}: {}", url, e.getMessage());
       log.debug("URL archive failure", e);
     }
+  }
+
+  private UrlArchiveStore urlArchiveStore(MediaStorageSettingsResponse settings) {
+    Path storageDir = Path.of(settings.storageDir());
+    Path metadataDir = settings.urlMetadataDir() == null || settings.urlMetadataDir().isBlank()
+        ? storageDir.resolve("url-metadata")
+        : Path.of(settings.urlMetadataDir());
+    if (Boolean.TRUE.equals(settings.urlMetadataMigration())) {
+      return new UrlArchiveStore(
+          storageDir, metadataDir, storageDir.resolve("url-metadata"), jsonMapper, Clock.systemUTC());
+    }
+    return new UrlArchiveStore(storageDir, metadataDir, jsonMapper);
   }
 }

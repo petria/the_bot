@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import * as liveMediaApi from '../api/liveMedia';
 import type { LiveMediaItem } from '../api/liveMedia';
@@ -22,6 +22,22 @@ function mockMedia(items: LiveMediaItem[]) {
     detail: null,
     items,
   });
+}
+
+function paginatedMedia(page: number, pageSize = 100) {
+  return {
+    enabled: true,
+    storageDir: '/media',
+    publicUrlPrefix: '/media',
+    detail: null,
+    items: [{ ...imageItem, id: `page-${page}`, originalFileName: `page-${page}.png` }],
+    page,
+    pageSize,
+    totalItems: 200,
+    accessibleItems: 250,
+    hasMore: page < 2,
+    channels: ['DISCORD-TEST'],
+  };
 }
 
 describe('LiveMediaPage', () => {
@@ -85,5 +101,44 @@ describe('LiveMediaPage', () => {
     const cards = container.querySelector('.data-cards');
     expect(cards).toBeInTheDocument();
     expect(within(cards as HTMLElement).getByText('No live media found.')).toBeInTheDocument();
+  });
+
+  it('uses server pagination and resets the page when the filter changes', async () => {
+    const getLiveMedia = vi.spyOn(liveMediaApi, 'getLiveMedia').mockImplementation(
+      async (params) => paginatedMedia(params?.page ?? 1, params?.pageSize),
+    );
+
+    renderPage(<LiveMediaPage />);
+
+    expect(await screen.findAllByText('page-1.png')).not.toHaveLength(0);
+    expect(getLiveMedia).toHaveBeenCalledWith({
+      page: 1,
+      pageSize: 100,
+      channel: 'all',
+      type: 'all',
+      query: '',
+    });
+    expect(screen.getByText('200 matching')).toBeInTheDocument();
+    expect(screen.getByText('250 accessible')).toBeInTheDocument();
+
+    const next = screen.getByRole('button', { name: 'Next' });
+    await waitFor(() => expect(next).toBeEnabled());
+    fireEvent.click(next);
+
+    expect(await screen.findAllByText('page-2.png')).not.toHaveLength(0);
+    expect(screen.queryAllByText('page-1.png')).toHaveLength(0);
+    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
+    await waitFor(() => expect(getLiveMedia).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 2 }),
+    ));
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter' }), {
+      target: { value: 'chart' },
+    });
+
+    await waitFor(() => expect(getLiveMedia).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, query: 'chart' }),
+    ));
+    expect(await screen.findAllByText('page-1.png')).not.toHaveLength(0);
   });
 });

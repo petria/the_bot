@@ -9,6 +9,8 @@ export type MediaStorageSettings = {
   directoryExists: boolean;
   writable: boolean;
   detail: string | null;
+  urlMetadataDir?: string | null;
+  urlMetadataMigration?: boolean | null;
 };
 
 export type MediaStorageUpdate = {

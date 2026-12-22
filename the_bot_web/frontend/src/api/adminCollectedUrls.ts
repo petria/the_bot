@@ -1,4 +1,5 @@
 import { getJson } from './client';
+import { paginatedPath, type PageMetadata, type PageParams } from './pagination';
 
 export type CollectedUrlItem = {
   id: string;
@@ -20,13 +21,25 @@ export type CollectedUrlItem = {
   sourceSender: string | null;
 };
 
-export type CollectedUrlsResponse = {
+export type CollectedUrlsResponse = PageMetadata & {
   enabled: boolean;
   storageDir: string | null;
   detail: string | null;
   items: CollectedUrlItem[];
+  providers?: string[];
 };
 
-export function getCollectedUrls(): Promise<CollectedUrlsResponse> {
-  return getJson<CollectedUrlsResponse>('/api/web/admin/collected-urls');
+export type CollectedUrlsQuery = PageParams & {
+  provider?: string;
+  query?: string;
+};
+
+export function getCollectedUrls(params?: CollectedUrlsQuery): Promise<CollectedUrlsResponse> {
+  const path = params
+    ? paginatedPath('/api/web/admin/collected-urls', params, {
+        provider: params.provider,
+        query: params.query,
+      })
+    : '/api/web/admin/collected-urls';
+  return getJson<CollectedUrlsResponse>(path);
 }

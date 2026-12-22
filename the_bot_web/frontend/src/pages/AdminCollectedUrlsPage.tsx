@@ -19,47 +19,33 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, Copy, ExternalLink, Link2, Search } from 'lucide-react';
 import { ApiError } from '../api/client';
 import { getCollectedUrls, type CollectedUrlItem } from '../api/adminCollectedUrls';
+import { DEFAULT_PAGE_SIZE } from '../api/pagination';
+import { PaginationControls } from './PaginationControls';
 
 export function AdminCollectedUrlsPage() {
   const [providerFilter, setProviderFilter] = useState<string | null>('all');
   const [textFilter, setTextFilter] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
   const urlsQuery = useQuery({
-    queryKey: ['admin-collected-urls'],
-    queryFn: getCollectedUrls,
+    queryKey: ['admin-collected-urls', page, providerFilter, textFilter],
+    queryFn: () => getCollectedUrls({
+      page,
+      pageSize: DEFAULT_PAGE_SIZE,
+      provider: providerFilter ?? undefined,
+      query: textFilter,
+    }),
     refetchInterval: 30000,
   });
 
   const items = urlsQuery.data?.items ?? [];
   const providers = useMemo(() => {
-    const values = Array.from(new Set(items.map((item) => item.provider || 'Web'))).sort();
+    const values = urlsQuery.data?.providers ?? Array.from(
+      new Set(items.map((item) => item.provider || 'Web')),
+    ).sort();
     return [{ label: 'All providers', value: 'all' }, ...values.map((value) => ({ label: value, value }))];
-  }, [items]);
-  const visibleItems = useMemo(() => {
-    const query = textFilter.trim().toLowerCase();
-    return items.filter((item) => {
-      if (providerFilter && providerFilter !== 'all' && (item.provider || 'Web') !== providerFilter) {
-        return false;
-      }
-      if (!query) {
-        return true;
-      }
-      return [
-        item.url,
-        item.title,
-        item.description,
-        item.author,
-        item.sourceSender,
-        item.sourceChannelAlias,
-        item.sourceChannelName,
-        item.sourceNetwork,
-        item.sourceProtocol,
-        item.provider,
-      ]
-          .filter(Boolean)
-          .some((value) => value?.toLowerCase().includes(query));
-    });
-  }, [items, providerFilter, textFilter]);
+  }, [items, urlsQuery.data?.providers]);
+  const visibleItems = items;
 
   return (
     <Stack gap="md">
@@ -94,22 +80,36 @@ export function AdminCollectedUrlsPage() {
               placeholder="Title, URL, sender, channel, network"
               leftSection={<Search size={16} />}
               value={textFilter}
-              onChange={(event) => setTextFilter(event.currentTarget.value)}
+              onChange={(event) => {
+                setTextFilter(event.currentTarget.value);
+                setPage(1);
+              }}
             />
             <Select
               label="Provider"
               value={providerFilter}
               data={providers}
-              onChange={setProviderFilter}
+              onChange={(value) => {
+                setProviderFilter(value);
+                setPage(1);
+              }}
               allowDeselect={false}
             />
           </Group>
 
           <Group gap="xs">
-            <Badge variant="light">{visibleItems.length.toLocaleString('fi-FI')} shown</Badge>
-            <Badge variant="light" color="gray">{items.length.toLocaleString('fi-FI')} total</Badge>
+            <Badge variant="light">{(urlsQuery.data?.totalItems ?? visibleItems.length).toLocaleString('fi-FI')} matching</Badge>
+            <Badge variant="light" color="gray">{(urlsQuery.data?.accessibleItems ?? items.length).toLocaleString('fi-FI')} total</Badge>
             {urlsQuery.data?.storageDir ? <Text size="sm" c="dimmed">{urlsQuery.data.storageDir}</Text> : null}
           </Group>
+          <PaginationControls
+            page={page}
+            pageSize={DEFAULT_PAGE_SIZE}
+            totalItems={urlsQuery.data?.totalItems}
+            hasMore={urlsQuery.data?.hasMore}
+            loading={urlsQuery.isFetching}
+            onPageChange={setPage}
+          />
 
           <Table.ScrollContainer minWidth={1050} className="data-table">
             <Table striped highlightOnHover>

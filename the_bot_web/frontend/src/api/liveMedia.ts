@@ -1,4 +1,5 @@
 import { getJson } from './client';
+import { paginatedPath, type PageMetadata, type PageParams } from './pagination';
 
 export type LiveMediaItem = {
   type: 'media' | 'url';
@@ -25,14 +26,28 @@ export type LiveMediaItem = {
   viewCount: number | null;
 };
 
-export type LiveMediaResponse = {
+export type LiveMediaResponse = PageMetadata & {
   enabled: boolean;
   storageDir: string | null;
   publicUrlPrefix: string | null;
   detail: string | null;
   items: LiveMediaItem[];
+  channels?: string[];
 };
 
-export function getLiveMedia(): Promise<LiveMediaResponse> {
-  return getJson<LiveMediaResponse>('/api/web/live-media');
+export type LiveMediaQuery = PageParams & {
+  channel?: string;
+  type?: string;
+  query?: string;
+};
+
+export function getLiveMedia(params?: LiveMediaQuery): Promise<LiveMediaResponse> {
+  const path = params
+    ? paginatedPath('/api/web/live-media', params, {
+        channel: params.channel,
+        type: params.type,
+        query: params.query,
+      })
+    : '/api/web/live-media';
+  return getJson<LiveMediaResponse>(path);
 }
