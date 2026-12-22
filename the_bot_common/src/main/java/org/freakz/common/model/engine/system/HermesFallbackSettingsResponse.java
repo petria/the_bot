@@ -21,6 +21,6 @@ public record HermesFallbackSettingsResponse(
       String baseUrl,
       String model,
       List<HermesFallbackProfileStatus> profiles) {
-    this(enabled, "ollama", baseUrl, model, profiles, null, null, null, null, null, null, false);
+    this(enabled, "", baseUrl, model, profiles, null, null, null, null, null, null, false);
   }
 }

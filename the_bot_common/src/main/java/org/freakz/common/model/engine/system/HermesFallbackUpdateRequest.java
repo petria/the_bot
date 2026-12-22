@@ -10,7 +10,7 @@ public record HermesFallbackUpdateRequest(
     Boolean clearApiKey) {
 
   public HermesFallbackUpdateRequest(String baseUrl, String model, Boolean enabled) {
-    this("ollama", baseUrl, model, enabled, null, null, false);
+    this("", baseUrl, model, enabled, null, null, false);
   }
 
   public HermesFallbackUpdateRequest(
@@ -18,6 +18,6 @@ public record HermesFallbackUpdateRequest(
       String model,
       Boolean enabled,
       Integer contextWindow) {
-    this("ollama", baseUrl, model, enabled, contextWindow, null, false);
+    this("", baseUrl, model, enabled, contextWindow, null, false);
   }
 }

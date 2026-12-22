@@ -327,9 +327,12 @@ public class SystemController {
     if (profile == null) {
       return false;
     }
-    return "ollama".equalsIgnoreCase(profile.activeProvider())
-        ? profile.fallbackHealthy()
-        : profile.primaryProviderHealthy();
+    String activeProvider = profile.activeProvider();
+    if (activeProvider == null || activeProvider.isBlank()
+        || activeProvider.equalsIgnoreCase(profile.provider())) {
+      return profile.primaryProviderHealthy();
+    }
+    return profile.fallbackHealthy();
   }
 
   private String hermesProfileErrors(List<HermesProfile> profiles) {

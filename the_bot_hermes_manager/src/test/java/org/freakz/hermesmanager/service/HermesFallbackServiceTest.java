@@ -38,7 +38,7 @@ class HermesFallbackServiceTest {
   Path tempDir;
 
   @Test
-  void llamaCppBackendPersistsAndGeneratesCompatibleProfiles() throws Exception {
+  void customEngineBackendPersistsAndGeneratesCompatibleProfiles() throws Exception {
     createProfiles("chat", "ai-command");
     RestTemplate template = healthyRestTemplate();
     LocalLlmClient client = localClient();
@@ -46,7 +46,7 @@ class HermesFallbackServiceTest {
     HermesFallbackService service = service(template, gateway, client, propertiesWithKey());
     service.run(new DefaultApplicationArguments());
     HermesBackendUpdate backend = new HermesBackendUpdate(
-        "local-0", "llama.cpp", "llamacpp", "http://llama.local:8081/v1", "swift-model",
+        "local-0", "custom engine", "custom-engine", "http://llama.local:8081/v1", "swift-model",
         "chat-completions", 120, 65536, "secret-key", false, true);
     service.updateBackendConfig(new HermesBackendConfigUpdateRequest(
         "enabled", List.of(openAiBackend("gpt-6.1-sol"), backend),
@@ -56,20 +56,20 @@ class HermesFallbackServiceTest {
     var response = reloaded.getBackendConfig();
     assertThat(response.backends().stream().filter(item -> "local-0".equals(item.id())).findFirst().orElseThrow())
         .satisfies(item -> {
-          assertThat(item.provider()).isEqualTo("llamacpp");
+          assertThat(item.provider()).isEqualTo("custom-engine");
           assertThat(item.reasoningDisabled()).isFalse();
           assertThat(item.apiKeyConfigured()).isTrue();
         });
-    assertThat(response.profiles()).allSatisfy(profile -> assertThat(profile.provider()).isEqualTo("llamacpp"));
+    assertThat(response.profiles()).allSatisfy(profile -> assertThat(profile.provider()).isEqualTo("custom-engine"));
     String yaml = Files.readString(tempDir.resolve("profiles/chat/config.yaml"));
     assertThat(yaml).contains("provider: \"custom\"", "chat_completions", "swift-model", "http://llama.local:8081/v1", "${THE_BOT_HERMES_MANAGED_API_KEY}")
         .doesNotContain("reasoning_effort", "extra_body");
-    verify(client).validateToolCall("llamacpp", URI.create("http://llama.local:8081/v1"), "swift-model", "secret-key", false);
-    verify(client).validateChat("llamacpp", URI.create("http://llama.local:8081/v1"), "swift-model", "secret-key", false);
+    verify(client).validateToolCall("custom-engine", URI.create("http://llama.local:8081/v1"), "swift-model", "secret-key", false);
+    verify(client).validateChat("custom-engine", URI.create("http://llama.local:8081/v1"), "swift-model", "secret-key", false);
   }
 
   @Test
-  void defaultConfigUsesFixedOpenAiAndLocalBackends() throws Exception {
+  void defaultConfigUsesOpenAiAndBlankLocalBackend() throws Exception {
     createProfiles("chat", "ai-command");
     RestTemplate restTemplate = healthyRestTemplate();
     HermesFallbackService service = service(restTemplate, mock(HermesGatewayService.class), localClient(), properties());
@@ -86,6 +86,66 @@ class HermesFallbackServiceTest {
         .model()).isEqualTo("gpt-6.1-sol");
     assertThat(response.routes()).extracting("id").containsExactly("chat", "ai-command");
     assertThat(response.routes()).allMatch(route -> "openai".equals(route.backendId()));
+    assertThat(response.backends().stream()
+        .filter(backend -> "local-0".equals(backend.id()))
+        .findFirst()
+        .orElseThrow())
+        .satisfies(backend -> {
+          assertThat(backend.provider()).isBlank();
+          assertThat(backend.baseUrl()).isBlank();
+          assertThat(backend.model()).isBlank();
+        });
+  }
+
+  @Test
+  void blankLocalBackendIsRejectedBeforeDiscoveryOrSave() throws Exception {
+    createProfiles("chat", "ai-command");
+    LocalLlmClient client = localClient();
+    HermesFallbackService service = service(healthyRestTemplate(), mock(HermesGatewayService.class), client, properties());
+    service.run(new DefaultApplicationArguments());
+
+    assertThatThrownBy(() -> service.getModels(new HermesModelDiscoveryRequest(
+        "", "http://custom-engine.local:11434/v1", null, null)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("local engine is required");
+    assertThatThrownBy(() -> service.updateBackendConfig(new HermesBackendConfigUpdateRequest(
+        "enabled",
+        List.of(openAiBackend("gpt-6.1-sol"), localBackend("local-0", "", "", "")),
+        List.of(
+            new HermesRouteUpdate("chat", "Hermes chat", "local-0"),
+            new HermesRouteUpdate("ai-command", "Hermes AI command", "openai")))))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("local engine is required");
+    verify(client, org.mockito.Mockito.never()).discover(anyString(), any(), any());
+  }
+
+  @Test
+  void renamingEngineKeepsEndpointCredential() throws Exception {
+    createProfiles("chat", "ai-command");
+    LocalLlmClient client = localClient();
+    HermesFallbackService service = service(healthyRestTemplate(), mock(HermesGatewayService.class), client, propertiesWithKey());
+    service.run(new DefaultApplicationArguments());
+    String endpoint = "http://custom-engine.local:11434/v1";
+    service.updateBackendConfig(new HermesBackendConfigUpdateRequest(
+        "enabled",
+        List.of(
+            openAiBackend("gpt-6.1-sol"),
+            localBackend("local-0", "first-engine", "qwen3.5:27b", "secret-key")),
+        List.of(
+            new HermesRouteUpdate("chat", "Hermes chat", "openai"),
+            new HermesRouteUpdate("ai-command", "Hermes AI command", "openai"))));
+    service.updateBackendConfig(new HermesBackendConfigUpdateRequest(
+        "enabled",
+        List.of(
+            openAiBackend("gpt-6.1-sol"),
+            localBackend("local-0", "renamed-engine", "qwen3.5:27b", null)),
+        List.of(
+            new HermesRouteUpdate("chat", "Hermes chat", "openai"),
+            new HermesRouteUpdate("ai-command", "Hermes AI command", "openai"))));
+
+    service.getModels(new HermesModelDiscoveryRequest("renamed-engine", endpoint, null, "local-0"));
+
+    verify(client, atLeastOnce()).discover("renamed-engine", URI.create(endpoint), "secret-key");
   }
 
   @Test
@@ -163,14 +223,14 @@ class HermesFallbackServiceTest {
     service.run(new DefaultApplicationArguments());
 
     HermesFallbackModelsResponse response = service.getModels(new HermesModelDiscoveryRequest(
-        "ollama",
+        "custom-engine",
         "http://192.168.0.111:11434/v1",
         null,
         "local-1"));
 
     assertThat(response.models()).contains("qwen3.5:27b");
     verify(localLlmClient, atLeastOnce()).discover(
-        eq("ollama"),
+        eq("custom-engine"),
         eq(URI.create("http://192.168.0.111:11434/v1")),
         eq(null));
   }
@@ -227,7 +287,7 @@ class HermesFallbackServiceTest {
     LocalLlmClient localLlmClient = localClient();
     org.mockito.Mockito.doThrow(new HermesValidationException(
         "Local LLM tool-call validation failed",
-        "provider endpoint=http://ollama.local:11434/v1/chat/completions, model=bad-model, error=Read timed out",
+        "provider endpoint=http://custom-engine.local:11434/v1/chat/completions, model=bad-model, error=Read timed out",
         null))
         .when(localLlmClient)
         .validateToolCall(anyString(), any(), eq("bad-model"), any(), any());
@@ -300,8 +360,6 @@ class HermesFallbackServiceTest {
     assertThat(yaml)
         .contains("default: \"qwen3.5:27b\"")
         .contains("custom_providers:")
-        .contains("extra_body:")
-        .contains("reasoning_effort: \"none\"")
         .contains("api_key: \"${THE_BOT_HERMES_MANAGED_API_KEY}\"")
         .doesNotContain("secret-key");
     verify(gatewayService, atLeastOnce()).restart("chat");
@@ -365,13 +423,13 @@ class HermesFallbackServiceTest {
     String stored = Files.readString(tempDir.resolve("the_bot_hermes_backends.json"));
     String yaml = Files.readString(tempDir.resolve("profiles/chat/config.yaml"));
     assertThatThrownBy(() -> service.getModels(new HermesModelDiscoveryRequest(
-        "ollama", "http://ollama.local:11434/other", null, "local-0")))
-        .hasMessage("Stored credentials require the saved provider and base URL");
+        "custom-engine", "http://custom-engine.local:11434/other", null, "local-0")))
+        .hasMessage("Stored credentials require the saved backend URL");
     assertThatThrownBy(() -> service.getModels(new HermesModelDiscoveryRequest(
-        "ollama", "http://unlisted.invalid:11434/v1", "explicit-test-key", null)))
+        "custom-engine", "http://unlisted.invalid:11434/v1", "explicit-test-key", null)))
         .hasMessage("Backend origin is not allowed on this instance");
     assertThat(service.getModels(new HermesModelDiscoveryRequest(
-        "ollama", "http://OLLAMA.local:11434/v1/", null, "local-0")).models()).isNotEmpty();
+        "custom-engine", "http://CUSTOM-ENGINE.local:11434/v1/", null, "local-0")).models()).isNotEmpty();
     assertThat(stored).contains("aesgcm:").doesNotContain("secret-key");
     assertThat(yaml).contains("api_key: \"${THE_BOT_HERMES_MANAGED_API_KEY}\"")
         .doesNotContain("secret-key");
@@ -381,8 +439,8 @@ class HermesFallbackServiceTest {
         .orElseThrow()
         .apiKeyConfigured()).isTrue();
     verify(localLlmClient, atLeastOnce()).discover(
-        eq("ollama"),
-        eq(URI.create("http://ollama.local:11434/v1")),
+        eq("custom-engine"),
+        eq(URI.create("http://custom-engine.local:11434/v1")),
         eq("secret-key"));
   }
 
@@ -398,17 +456,17 @@ class HermesFallbackServiceTest {
             "http://192.168.0.55:8081")));
 
     assertThat(service.getModels(new HermesModelDiscoveryRequest(
-        "llamacpp", "http://192.168.0.60:8081/v1", "explicit-test-key", null)).models()).isNotEmpty();
+        "custom-engine", "http://192.168.0.60:8081/v1", "explicit-test-key", null)).models()).isNotEmpty();
     assertThat(service.getModels(new HermesModelDiscoveryRequest(
-        "llamacpp", "http://192.168.0.55:8081/v1/", "explicit-test-key", null)).models()).isNotEmpty();
+        "custom-engine", "http://192.168.0.55:8081/v1/", "explicit-test-key", null)).models()).isNotEmpty();
     assertThatThrownBy(() -> service.getModels(new HermesModelDiscoveryRequest(
-        "llamacpp", "http://unlisted.invalid:8081/v1", "explicit-test-key", null)))
+        "custom-engine", "http://unlisted.invalid:8081/v1", "explicit-test-key", null)))
         .hasMessage("Backend origin is not allowed on this instance");
 
     verify(client).discover(
-        "llamacpp", URI.create("http://192.168.0.60:8081/v1"), "explicit-test-key");
+        "custom-engine", URI.create("http://192.168.0.60:8081/v1"), "explicit-test-key");
     verify(client).discover(
-        "llamacpp", URI.create("http://192.168.0.55:8081/v1"), "explicit-test-key");
+        "custom-engine", URI.create("http://192.168.0.55:8081/v1"), "explicit-test-key");
   }
 
   @Test
@@ -440,11 +498,9 @@ class HermesFallbackServiceTest {
     assertThat(yaml)
         .contains("default: \"qwen3.5:27b\"")
         .contains("provider: \"custom\"")
-        .contains("base_url: \"http://ollama.local:11434/v1\"")
+        .contains("base_url: \"http://custom-engine.local:11434/v1\"")
         .contains("api_mode: \"chat_completions\"")
         .contains("custom_providers:")
-        .contains("extra_body:")
-        .contains("reasoning_effort: \"none\"")
         .contains("api_key: \"${THE_BOT_HERMES_MANAGED_API_KEY}\"")
         .doesNotContain("secret-key")
         .contains("api_server:")
@@ -469,6 +525,12 @@ class HermesFallbackServiceTest {
     HermesGatewayService gateway = mock(HermesGatewayService.class);
     HermesFallbackService service = service(healthyRestTemplate(), gateway, localClient(), properties());
     service.run(new DefaultApplicationArguments());
+    service.updateBackendConfig(new HermesBackendConfigUpdateRequest(
+        "enabled",
+        List.of(openAiBackend("gpt-6.1-sol"), localBackend("qwen3.5:27b", null)),
+        List.of(
+            new HermesRouteUpdate("chat", "Hermes chat", "openai"),
+            new HermesRouteUpdate("ai-command", "Hermes AI command", "openai"))));
     var request = new HermesBackendConfigUpdateRequest(null, null, null, null, null, null, null, true);
     org.mockito.Mockito.doThrow(new IllegalStateException("fixture supervisor failure"))
         .doNothing().when(gateway).start("chat");
@@ -517,11 +579,11 @@ class HermesFallbackServiceTest {
   }
 
   @Test
-  void legacyProfileConfigMigratesToFixedBackends() throws Exception {
+  void legacyProfileConfigMigratesWithEngineAndPreservedConnectionFields() throws Exception {
     createProfiles("chat", "ai-command");
     Files.writeString(tempDir.resolve("the_bot_hermes_backends.json"), """
         {"profiles":[
-          {"id":"chat","label":"Hermes chat","provider":"ollama","baseUrl":"http://ollama.local:11434/v1","model":"qwen3.5:27b","apiMode":"responses","timeoutSeconds":120,"contextWindow":65536},
+          {"id":"chat","label":"Hermes chat","provider":"custom-engine","baseUrl":"http://custom-engine.local:11434/v1","model":"qwen3.5:27b","apiMode":"responses","timeoutSeconds":120,"contextWindow":65536},
           {"id":"ai-command","label":"Hermes AI command","provider":"openai","model":"gpt-5.5","apiMode":"responses","timeoutSeconds":120}
         ]}
         """);
@@ -544,6 +606,33 @@ class HermesFallbackServiceTest {
         .findFirst()
         .orElseThrow()
         .model()).isEqualTo("gpt-5.5");
+    assertThat(response.backends().stream()
+        .filter(backend -> "local-0".equals(backend.id()))
+        .findFirst()
+        .orElseThrow())
+        .satisfies(backend -> {
+          assertThat(backend.provider()).isEqualTo("custom-engine");
+          assertThat(backend.baseUrl()).isEqualTo("http://custom-engine.local:11434/v1");
+          assertThat(backend.model()).isEqualTo("qwen3.5:27b");
+        });
+  }
+
+  @Test
+  void legacyLocalRouteAppliesDuringStartup() throws Exception {
+    createProfiles("chat", "ai-command");
+    Files.writeString(tempDir.resolve("the_bot_hermes_backends.json"), """
+        {"profiles":[
+          {"id":"chat","label":"Hermes chat","provider":"custom-engine","baseUrl":"http://custom-engine.local:11434/v1","model":"qwen3.5:27b","apiMode":"responses","timeoutSeconds":120,"contextWindow":65536},
+          {"id":"ai-command","label":"Hermes AI command","provider":"openai","model":"gpt-6.1-sol","apiMode":"responses","timeoutSeconds":120}
+        ]}
+        """);
+    HermesFallbackService service = service(healthyRestTemplate(), mock(HermesGatewayService.class), localClient(), properties());
+    service.run(new DefaultApplicationArguments());
+
+    assertThat(Files.readString(tempDir.resolve("the_bot_hermes_backends.json")))
+        .contains("\"backends\"", "\"routes\"");
+    assertThat(Files.readString(tempDir.resolve("profiles/chat/config.yaml")))
+        .contains("provider: \"custom\"", "base_url: \"http://custom-engine.local:11434/v1\"", "default: \"qwen3.5:27b\"");
   }
 
   private void createProfiles(String... profiles) throws Exception {
@@ -609,11 +698,15 @@ class HermesFallbackServiceTest {
   }
 
   private HermesBackendUpdate localBackend(String id, String model, String apiKey) {
+    return localBackend(id, "custom-engine", model, apiKey);
+  }
+
+  private HermesBackendUpdate localBackend(String id, String provider, String model, String apiKey) {
     return new HermesBackendUpdate(
         id,
         "#" + id.substring(id.indexOf('-') + 1) + " local",
-        "ollama",
-        "http://ollama.local:11434/v1",
+        provider,
+        "http://custom-engine.local:11434/v1",
         model,
         "responses",
         120,
@@ -629,7 +722,7 @@ class HermesFallbackServiceTest {
         "127.0.0.1",
         List.of("chat", "ai-command"),
         "chat:8643,ai-command:8645",
-        "http://ollama.local:11434/v1",
+        "http://custom-engine.local:11434/v1",
         "qwen3.5:27b",
         "token",
         "",
@@ -642,7 +735,7 @@ class HermesFallbackServiceTest {
         "127.0.0.1",
         List.of("chat", "ai-command"),
         "chat:8643,ai-command:8645",
-        "http://ollama.local:11434/v1",
+        "http://custom-engine.local:11434/v1",
         "qwen3.5:27b",
         "token",
         "",
@@ -656,7 +749,7 @@ class HermesFallbackServiceTest {
         "127.0.0.1",
         List.of("chat", "ai-command"),
         "chat:8643,ai-command:8645",
-        "http://ollama.local:11434/v1",
+        "http://custom-engine.local:11434/v1",
         "qwen3.5:27b",
         "token",
         Base64.getEncoder().encodeToString(new byte[32]),
@@ -669,7 +762,7 @@ class HermesFallbackServiceTest {
         "127.0.0.1",
         List.of("chat", "ai-command"),
         "chat:8643,ai-command:8645",
-        "http://ollama.local:11434/v1",
+        "http://custom-engine.local:11434/v1",
         "qwen3.5:27b",
         "token",
         Base64.getEncoder().encodeToString(new byte[32]),

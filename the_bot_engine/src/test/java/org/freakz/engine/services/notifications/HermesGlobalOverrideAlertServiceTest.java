@@ -35,8 +35,8 @@ class HermesGlobalOverrideAlertServiceTest {
   private HermesGlobalOverrideSettings settings(boolean enabled, String actor) {
     return new HermesGlobalOverrideSettings(
         enabled,
-        "ollama",
-        "http://ollama.local:11434/v1",
+        "custom-engine",
+        "http://custom-engine.local:11434/v1",
         "qwen3.5:27b",
         65536,
         true,
