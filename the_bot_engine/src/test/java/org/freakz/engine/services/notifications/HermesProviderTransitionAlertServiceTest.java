@@ -23,20 +23,21 @@ class HermesProviderTransitionAlertServiceTest {
     PrivateChatAlertService alerts = mock(PrivateChatAlertService.class);
     HermesProviderTransitionAlertService service = new HermesProviderTransitionAlertService(client, alerts);
     HermesFallbackSettingsResponse fallback = new HermesFallbackSettingsResponse(
-        true, "http://ollama.local:11434/v1", "qwen3.5:27b", List.of());
+        true, "custom-engine", "http://custom-engine.local:11434/v1", "qwen3.5:27b", List.of(),
+        null, null, null, null, null, null, false);
 
     when(client.getBackendConfig())
         .thenReturn(ResponseEntity.ok(new HermesBackendConfigResponse(List.of(profile("openai", null)), fallback)))
         .thenReturn(ResponseEntity.ok(new HermesBackendConfigResponse(
-            List.of(profile("ollama", "OpenAI quota cooldown active")), fallback)))
+            List.of(profile("custom-engine", "OpenAI quota cooldown active")), fallback)))
         .thenReturn(ResponseEntity.ok(new HermesBackendConfigResponse(
-            List.of(profile("ollama", "OpenAI quota cooldown active")), fallback)));
+            List.of(profile("custom-engine", "OpenAI quota cooldown active")), fallback)));
 
     service.poll();
     service.poll();
     service.poll();
 
-    verify(alerts, times(1)).sendAlertToConfiguredTargets(contains("switched to Ollama"));
+    verify(alerts, times(1)).sendAlertToConfiguredTargets(contains("switched to custom-engine"));
   }
 
   @Test
@@ -45,11 +46,12 @@ class HermesProviderTransitionAlertServiceTest {
     PrivateChatAlertService alerts = mock(PrivateChatAlertService.class);
     HermesProviderTransitionAlertService service = new HermesProviderTransitionAlertService(client, alerts);
     HermesFallbackSettingsResponse fallback = new HermesFallbackSettingsResponse(
-        true, "http://ollama.local:11434/v1", "qwen3.5:27b", List.of());
+        true, "custom-engine", "http://custom-engine.local:11434/v1", "qwen3.5:27b", List.of(),
+        null, null, null, null, null, null, false);
 
     when(client.getBackendConfig())
         .thenReturn(ResponseEntity.ok(new HermesBackendConfigResponse(
-            List.of(profile("ollama", "OpenAI unavailable")), fallback)))
+            List.of(profile("custom-engine", "OpenAI unavailable")), fallback)))
         .thenReturn(ResponseEntity.ok(new HermesBackendConfigResponse(List.of(profile("openai", null)), fallback)));
 
     service.poll();
@@ -78,7 +80,7 @@ class HermesProviderTransitionAlertServiceTest {
         true,
         null,
         reason,
-        "ollama".equals(activeProvider) ? "2026-06-19T20:00:00Z" : null,
+        "custom-engine".equals(activeProvider) ? "2026-06-19T20:00:00Z" : null,
         reason,
         reason == null ? null : "2026-06-19T20:00:00Z",
         null,

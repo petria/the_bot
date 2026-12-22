@@ -132,7 +132,7 @@ class HermesAiServiceTest {
   }
 
   @Test
-  void recoversToolRequestFromOllamaReasoningWhenContentIsBlank() throws Exception {
+  void recoversToolRequestFromReasoningWhenContentIsBlank() throws Exception {
     HermesAiService service = newService();
 
     String recovered = service.extractReasoningToolRequest(new JsonMapper().readTree("""
@@ -342,7 +342,7 @@ class HermesAiServiceTest {
     RestHermesManagerClient managerClient = mock(RestHermesManagerClient.class);
     when(managerClient.getFallback()).thenReturn(ResponseEntity.ok(new HermesFallbackSettingsResponse(
         true,
-        "http://ollama.example:11434/v1/",
+        "http://custom-engine.example:11434/v1/",
         "qwen3.6:35b-a3b",
         List.of()
     )));
@@ -383,7 +383,7 @@ class HermesAiServiceTest {
         List.of(new HermesBackend(
             "local",
             "Local LLM",
-            "vllm",
+            "custom-engine",
             "http://192.168.0.143:8000/v1",
             "QuantTrio/Qwen3-Coder-30B-A3B-Instruct-AWQ",
             "responses",
@@ -400,7 +400,7 @@ class HermesAiServiceTest {
             "ai-command",
             "Hermes AI command",
             "local",
-            "vllm",
+            "custom-engine",
             "http://192.168.0.33:8665",
             "hermes-ai-command",
             "responses",

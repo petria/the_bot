@@ -135,12 +135,13 @@ public class HermesFallbackService implements ApplicationRunner {
     StoredBackend current = firstLocalBackend(config);
     String provider = normalizeLocalProvider(firstNonBlank(request == null ? null : request.provider(), current.provider()));
     String baseUrl = trimTrailingSlash(firstNonBlank(request == null ? null : request.baseUrl(), current.baseUrl()));
+    String model = firstNonBlank(request == null ? null : request.model(), current.model());
     StoredBackend updated = new StoredBackend(
         current.id(),
         current.label(),
         provider,
         baseUrl,
-        firstNonBlank(request == null ? null : request.model(), current.model()),
+        model,
         firstNonBlank(current.apiMode(), RESPONSES),
         current.timeoutSeconds(),
         normalizeContextWindow(request == null || request.contextWindow() == null ? current.contextWindow() : request.contextWindow()),
@@ -152,14 +153,11 @@ public class HermesFallbackService implements ApplicationRunner {
             current, provider, baseUrl,
             request == null ? null : request.apiKey(),
             request != null && Boolean.TRUE.equals(request.clearApiKey())),
-        reasoningDisabled(
-            normalizeLocalProvider(firstNonBlank(request == null ? null : request.provider(), current.provider())),
-            null,
-            current.reasoningDisabled()));
+        false);
     StoredConfig saved = new StoredConfig(config.systemMode(), replaceBackend(config.backends(), updated), config.routes());
     updateLock.lock();
     try {
-      validateBackend(updated);
+      validateConfig(saved);
       applyHermesConfiguration(saved);
       return getSettings();
     } catch (HermesValidationException | IllegalArgumentException e) {
@@ -173,7 +171,7 @@ public class HermesFallbackService implements ApplicationRunner {
 
   public HermesFallbackModelsResponse getModels(HermesModelDiscoveryRequest request) {
     String provider = normalizeProvider(request == null ? null : request.provider());
-    if (OPENAI.equals(provider)) {
+    if (OPENAI.equalsIgnoreCase(provider)) {
       return new HermesFallbackModelsResponse(OPENAI_MODELS, OPENAI_MODELS.stream()
           .map(model -> new HermesFallbackModel(
               model,
@@ -183,8 +181,9 @@ public class HermesFallbackService implements ApplicationRunner {
               "Supported OpenAI model"))
           .toList());
     }
+    requireValue(provider, "local engine");
     URI uri = validatedBaseUrl(request == null ? null : request.baseUrl());
-    return localLlmClient.discover(provider, uri, discoveryApiKey(request, provider, uri));
+    return localLlmClient.discover(provider, uri, discoveryApiKey(request, uri));
   }
 
   public HermesBackendConfigResponse getBackendConfig() {
@@ -226,7 +225,7 @@ public class HermesFallbackService implements ApplicationRunner {
               backend.lastValidatedAt(),
               backend.validationStatus(),
               hasCredential(backend.encryptedApiKey()),
-              backend.reasoningDisabled());
+              false);
         })
         .toList();
     List<HermesRoute> routes = config.routes().stream()
@@ -336,14 +335,17 @@ public class HermesFallbackService implements ApplicationRunner {
     StoredBackend defaults = existing == null ? defaultBackend(id) : existing;
     String provider = OPENAI.equals(id)
         ? OPENAI
-        : normalizeLocalProvider(firstNonBlank(update.provider(), defaults.provider()));
-    String baseUrl = OPENAI.equals(id) ? null : trimTrailingSlash(firstNonBlank(update.baseUrl(), defaults.baseUrl()));
+        : normalizeLocalProvider(suppliedOrExisting(update.provider(), defaults.provider()));
+    String baseUrl = OPENAI.equals(id) ? null : trimTrailingSlash(suppliedOrExisting(update.baseUrl(), defaults.baseUrl()));
+    String model = OPENAI.equals(id)
+        ? requireValue(firstNonBlank(update.model(), defaults.model()), id + " model")
+        : suppliedOrExisting(update.model(), defaults.model());
     return new StoredBackend(
         id,
         firstNonBlank(update.label(), defaults.label()),
         provider,
         baseUrl,
-        requireValue(firstNonBlank(update.model(), defaults.model()), id + " model"),
+        model,
         firstNonBlank(update.apiMode(), defaults.apiMode(), RESPONSES),
         update.timeoutSeconds() == null ? defaults.timeoutSeconds() : update.timeoutSeconds(),
         OPENAI.equals(id)
@@ -357,7 +359,7 @@ public class HermesFallbackService implements ApplicationRunner {
             defaults, provider, baseUrl,
             update.apiKey(),
             Boolean.TRUE.equals(update.clearApiKey())),
-        reasoningDisabled(provider, update.reasoningDisabled(), defaults.reasoningDisabled()));
+        false);
   }
 
   private void validateConfig(StoredConfig config) {
@@ -369,7 +371,7 @@ public class HermesFallbackService implements ApplicationRunner {
         .forEach(this::validateBackend);
     config.backends().stream()
         .filter(backend -> !OPENAI.equals(backend.id()))
-        .forEach(backend -> validatedBaseUrl(backend.baseUrl()));
+        .forEach(this::validateLocalBackendFields);
     List<String> activeBackendIds = config.routes().stream()
         .map(StoredRoute::backendId)
         .distinct()
@@ -399,17 +401,27 @@ public class HermesFallbackService implements ApplicationRunner {
       }
       return;
     }
+    validateLocalBackendFields(backend);
     URI baseUrl = validatedBaseUrl(backend.baseUrl());
-    requireValue(backend.model(), "local model");
-    validateContextWindow(backend.contextWindow(), "local backend");
     String apiKey = decryptCredential(backend.encryptedApiKey());
     try {
       localLlmClient.discover(backend.provider(), baseUrl, apiKey);
-      localLlmClient.validateToolCall(backend.provider(), baseUrl, backend.model(), apiKey, backend.reasoningDisabled());
-      localLlmClient.validateChat(backend.provider(), baseUrl, backend.model(), apiKey, backend.reasoningDisabled());
+      localLlmClient.validateToolCall(backend.provider(), baseUrl, backend.model(), apiKey, false);
+      localLlmClient.validateChat(backend.provider(), baseUrl, backend.model(), apiKey, false);
     } catch (HermesValidationException | IllegalArgumentException e) {
       throw new HermesValidationException("Hermes local backend validation failed", null, null);
     }
+  }
+
+  private void validateLocalBackendFields(StoredBackend backend) {
+    requireValue(backend.provider(), backend.id() + " local engine");
+    requireValue(backend.baseUrl(), backend.id() + " baseUrl");
+    requireValue(backend.model(), backend.id() + " local model");
+    if (backend.timeoutSeconds() == null || backend.timeoutSeconds() <= 0) {
+      throw new IllegalArgumentException("backend " + backend.id() + " timeoutSeconds must be positive");
+    }
+    validateContextWindow(backend.contextWindow(), "local backend");
+    validatedBaseUrl(backend.baseUrl());
   }
 
   private BackendHealth backendHealth(StoredBackend backend) {
@@ -420,6 +432,11 @@ public class HermesFallbackService implements ApplicationRunner {
           healthy,
           true,
           healthy ? "OpenAI backend available" : firstNonBlank(credential.detail(), "OpenAI backend unavailable"));
+    }
+    if (blankToNull(backend.provider()) == null
+        || blankToNull(backend.baseUrl()) == null
+        || blankToNull(backend.model()) == null) {
+      return new BackendHealth(false, null, "Local engine, base URL and model are required");
     }
     try {
       URI baseUrl = validatedBaseUrl(backend.baseUrl());
@@ -546,8 +563,8 @@ public class HermesFallbackService implements ApplicationRunner {
     return new StoredBackend(
         DEFAULT_LOCAL,
         localLabel(DEFAULT_LOCAL),
-        normalizeLocalProvider(firstNonBlank(text(source, "provider"), legacyFallback.provider(), "ollama")),
-        trimTrailingSlash(firstNonBlank(text(source, "baseUrl"), legacyFallback.baseUrl(), properties.defaultBaseUrl())),
+        normalizeLocalProvider(firstNonBlank(text(source, "provider"), legacyFallback.provider())),
+        trimTrailingSlash(firstNonBlank(text(source, "baseUrl"), legacyFallback.baseUrl())),
         firstNonBlank(text(source, "model"), legacyFallback.model(), properties.defaultModel()),
         firstNonBlank(text(source, "apiMode"), RESPONSES),
         intValue(source, "timeoutSeconds", DEFAULT_TIMEOUT_SECONDS),
@@ -557,10 +574,7 @@ public class HermesFallbackService implements ApplicationRunner {
         legacyFallback.toolCapable(),
         legacyFallback.validationDetail(),
         legacyFallback.encryptedApiKey(),
-        reasoningDisabled(
-            normalizeLocalProvider(firstNonBlank(text(source, "provider"), legacyFallback.provider(), "ollama")),
-            booleanValueOrNull(source, "reasoningDisabled"),
-            null));
+        false);
   }
 
   private LegacyFallback readLegacyFallback() {
@@ -585,7 +599,7 @@ public class HermesFallbackService implements ApplicationRunner {
   }
 
   private boolean isLocal(JsonNode profile) {
-    return profile != null && LocalLlmClient.isLocal(text(profile, "provider"));
+    return profile != null && !"openai".equalsIgnoreCase(text(profile, "provider"));
   }
 
   private String openAiModel(JsonNode profile) {
@@ -602,13 +616,13 @@ public class HermesFallbackService implements ApplicationRunner {
       for (StoredBackend backend : config.backends()) {
         String id = normalizeBackendId(backend.id());
         StoredBackend defaults = backends.containsKey(id) ? backends.get(id) : defaultBackend(id);
-        String provider = OPENAI.equals(id) ? OPENAI : normalizeLocalProvider(firstNonBlank(backend.provider(), defaults.provider()));
+        String provider = OPENAI.equals(id) ? OPENAI : normalizeLocalProvider(backend.provider());
         backends.put(id, new StoredBackend(
             id,
             OPENAI.equals(id) ? firstNonBlank(backend.label(), defaults.label()) : localLabel(id),
             provider,
-            OPENAI.equals(id) ? null : firstNonBlank(backend.baseUrl(), defaults.baseUrl()),
-            firstNonBlank(backend.model(), defaults.model()),
+            OPENAI.equals(id) ? null : trimTrailingSlash(backend.baseUrl()),
+            OPENAI.equals(id) ? firstNonBlank(backend.model(), defaults.model()) : suppliedOrExisting(backend.model(), null),
             firstNonBlank(backend.apiMode(), defaults.apiMode(), RESPONSES),
             backend.timeoutSeconds() == null ? defaults.timeoutSeconds() : backend.timeoutSeconds(),
             OPENAI.equals(id) ? null : normalizeContextWindow(backend.contextWindow() == null ? defaults.contextWindow() : backend.contextWindow()),
@@ -617,7 +631,7 @@ public class HermesFallbackService implements ApplicationRunner {
             backend.toolCapable(),
             backend.detail(),
             backend.encryptedApiKey(),
-            reasoningDisabled(provider, backend.reasoningDisabled(), defaults.reasoningDisabled())));
+            false));
       }
     }
     if (backends.values().stream().noneMatch(backend -> isLocalBackendId(backend.id()))) {
@@ -672,18 +686,18 @@ public class HermesFallbackService implements ApplicationRunner {
     return new StoredBackend(
         normalizeBackendId(id),
         localLabel(id),
-        "ollama",
-        properties.defaultBaseUrl(),
-        properties.defaultModel(),
+        "",
+        "",
+        "",
         RESPONSES,
         DEFAULT_TIMEOUT_SECONDS,
         MIN_CONTEXT_WINDOW,
         null,
         "NOT_VALIDATED",
         null,
-        "Local backend has not been validated",
+        "Local engine, base URL and model are required",
         null,
-        true);
+        false);
   }
 
   private void writeConfig(StoredConfig config) throws IOException {
@@ -700,6 +714,14 @@ public class HermesFallbackService implements ApplicationRunner {
     Set<String> quiesced = new LinkedHashSet<>();
     Map<Path, Path> runtimeBackups = new LinkedHashMap<>();
     try {
+      for (StoredRoute route : config.routes()) {
+        StoredBackend backend = backendById(config, route.backendId());
+        if (OPENAI.equals(backend.id())) {
+          validateBackend(backend);
+        } else {
+          validateLocalBackendFields(backend);
+        }
+      }
       if (purgeState) {
         for (StoredRoute route : config.routes()) {
           String profile = route.id();
@@ -851,7 +873,7 @@ public class HermesFallbackService implements ApplicationRunner {
         model.put("context_length", backend.contextWindow());
       }
       yaml.put("custom_providers", customProviders(backend));
-      configureReasoning(yaml, backend);
+      removeAgentReasoningEffort(yaml);
     }
     yaml.put("model", model);
     yaml.put("fallback_providers", List.of());
@@ -895,20 +917,7 @@ public class HermesFallbackService implements ApplicationRunner {
       provider.put("models", Map.of(backend.model(), Map.of("context_length", backend.contextWindow())));
     }
     putOptionalApiKey(provider, backend.encryptedApiKey());
-    if (shouldDisableReasoning(backend)) {
-      provider.put("extra_body", Map.of("reasoning_effort", "none"));
-    }
     return List.of(provider);
-  }
-
-  private void configureReasoning(Map<String, Object> yaml, StoredBackend backend) {
-    if (shouldDisableReasoning(backend)) {
-      Map<String, Object> agent = mutableMap(yaml.get("agent"));
-      agent.put("reasoning_effort", "none");
-      yaml.put("agent", agent);
-    } else {
-      removeAgentReasoningEffort(yaml);
-    }
   }
 
   private void removeAgentReasoningEffort(Map<String, Object> yaml) {
@@ -918,10 +927,6 @@ public class HermesFallbackService implements ApplicationRunner {
       agent.remove("reasoning_effort");
       yaml.put("agent", agent);
     }
-  }
-
-  private boolean shouldDisableReasoning(StoredBackend backend) {
-    return LocalLlmClient.OLLAMA.equals(backend.provider()) && Boolean.TRUE.equals(backend.reasoningDisabled());
   }
 
   private List<String> noNativeToolsets() {
@@ -1070,12 +1075,12 @@ public class HermesFallbackService implements ApplicationRunner {
     return credential != null && !credential.isBlank();
   }
 
-  private String discoveryApiKey(HermesModelDiscoveryRequest request, String provider, URI destination) {
-    String supplied = blankToNull(request.apiKey());
+  private String discoveryApiKey(HermesModelDiscoveryRequest request, URI destination) {
+    String supplied = blankToNull(request == null ? null : request.apiKey());
     if (supplied != null) {
       return supplied;
     }
-    String profileId = blankToNull(request.profileId());
+    String profileId = blankToNull(request == null ? null : request.profileId());
     if (profileId == null) {
       return null;
     }
@@ -1086,21 +1091,24 @@ public class HermesFallbackService implements ApplicationRunner {
     if (backend == null || blankToNull(backend.encryptedApiKey()) == null) {
       return null;
     }
-    if (!sameBackendDestination(backend, provider, destination.toString())) {
-      throw new HermesValidationException("Stored credentials require the saved provider and base URL", null, null);
+    if (!sameBackendDestination(backend, destination.toString())) {
+      throw new HermesValidationException("Stored credentials require the saved backend URL", null, null);
     }
     return decryptCredential(backend.encryptedApiKey());
   }
 
-  private boolean sameBackendDestination(StoredBackend backend, String provider, String baseUrl) {
-    return provider.equals(backend.provider())
-        && canonicalBaseUrl(backend.baseUrl()).equals(canonicalBaseUrl(baseUrl));
+  private boolean sameBackendDestination(StoredBackend backend, String baseUrl) {
+    if (backend == null || blankToNull(backend.baseUrl()) == null || blankToNull(baseUrl) == null) {
+      return false;
+    }
+    return canonicalBaseUrl(backend.baseUrl()).equals(canonicalBaseUrl(baseUrl));
   }
 
   private String credentialForDestination(StoredBackend existing, String provider, String baseUrl,
       String supplied, boolean clear) {
     if (!OPENAI.equals(provider) && blankToNull(existing.encryptedApiKey()) != null
-        && !clear && blankToNull(supplied) == null && !sameBackendDestination(existing, provider, baseUrl)) {
+        && !clear && blankToNull(supplied) == null && blankToNull(baseUrl) != null
+        && !sameBackendDestination(existing, baseUrl)) {
       throw new HermesValidationException("Supply or clear the stored credential when changing the backend destination", null, null);
     }
     return updatedCredential(existing.encryptedApiKey(), supplied, clear);
@@ -1208,17 +1216,13 @@ public class HermesFallbackService implements ApplicationRunner {
   }
 
   private String normalizeProvider(String value) {
-    String provider = firstNonBlank(value, "ollama").toLowerCase();
-    if (OPENAI.equals(provider) || LocalLlmClient.isLocal(provider)) {
-      return provider;
-    }
-    throw new IllegalArgumentException("Unsupported provider: " + value);
+    return value == null ? "" : value.trim();
   }
 
   private String normalizeLocalProvider(String value) {
     String provider = normalizeProvider(value);
-    if (OPENAI.equals(provider)) {
-      throw new IllegalArgumentException("local backend provider must be ollama, lmstudio, vllm, or llamacpp");
+    if (OPENAI.equalsIgnoreCase(provider)) {
+      throw new IllegalArgumentException("local backend engine must not be openai");
     }
     return provider;
   }
@@ -1309,6 +1313,13 @@ public class HermesFallbackService implements ApplicationRunner {
     return null;
   }
 
+  private String suppliedOrExisting(String supplied, String existing) {
+    if (supplied == null) {
+      return existing;
+    }
+    return supplied.trim();
+  }
+
   @SafeVarargs
   private final <T> T firstNonNull(T... values) {
     if (values == null) {
@@ -1354,26 +1365,6 @@ public class HermesFallbackService implements ApplicationRunner {
       return null;
     }
     return node.get(field).asInt();
-  }
-
-  private Boolean booleanValueOrNull(JsonNode node, String field) {
-    if (node == null || !node.has(field) || node.get(field).isNull()) {
-      return null;
-    }
-    return node.get(field).asBoolean();
-  }
-
-  private Boolean reasoningDisabled(String provider, Boolean supplied, Boolean existing) {
-    if (!LocalLlmClient.OLLAMA.equals(provider)) {
-      return false;
-    }
-    if (supplied != null) {
-      return supplied;
-    }
-    if (existing != null) {
-      return existing;
-    }
-    return true;
   }
 
   private Path configPath() {

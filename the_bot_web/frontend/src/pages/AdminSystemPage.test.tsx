@@ -6,14 +6,14 @@ import { renderPage } from '../test/pageTestUtils';
 import { AdminSystemPage } from './AdminSystemPage';
 
 describe('AdminSystemPage', () => {
-  it('selects llama.cpp, discovers models and saves without Ollama reasoning controls', async () => {
+  it('types a custom engine name, discovers models and saves without engine-specific controls', async () => {
     const config: systemApi.HermesBackendConfigResponse = {
       systemMode: 'enabled',
       backends: [{
-        id: 'local-0', label: 'Local', provider: 'ollama', baseUrl: 'http://192.168.0.60:8081/v1', model: 'swift-model',
+        id: 'local-0', label: 'Local', provider: 'custom-engine', baseUrl: 'http://192.168.0.60:8081/v1', model: 'swift-model',
         apiMode: 'chat-completions', timeoutSeconds: 30, contextWindow: 65536, healthy: true,
         toolCapable: true, detail: null, lastValidatedAt: null, validationStatus: 'OK',
-        apiKeyConfigured: false, reasoningDisabled: true,
+        apiKeyConfigured: false, reasoningDisabled: false,
       }],
       routes: [], profiles: [], fallback: null, globalOverride: null,
     };
@@ -22,17 +22,43 @@ describe('AdminSystemPage', () => {
     const save = vi.spyOn(systemApi, 'updateHermesBackendConfig').mockImplementation(async (value) => value);
     renderPage(<AdminSystemPage />);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('textbox', { name: 'Provider' }));
-    await user.keyboard('{ArrowDown}');
-    await user.click(await screen.findByText('llama.cpp', { selector: '[role="option"] span' }));
+    const engineInput = await screen.findByRole('textbox', { name: 'Engine' });
+    expect(engineInput).toHaveValue('custom-engine');
+    await user.clear(engineInput);
+    await user.type(engineInput, 'my-engine');
     expect(screen.queryByRole('switch', { name: /Disable reasoning/ })).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'OpenAI-compatible base URL' })).toHaveValue('http://192.168.0.60:8081/v1');
     await user.click(screen.getByRole('button', { name: 'Load local models' }));
-    await waitFor(() => expect(discover).toHaveBeenCalledWith('llamacpp', 'http://192.168.0.60:8081/v1', undefined, 'local-0'));
+    await waitFor(() => expect(discover).toHaveBeenCalledWith('my-engine', 'http://192.168.0.60:8081/v1', undefined, 'local-0'));
     await user.click(screen.getByRole('button', { name: 'Save and apply' }));
     await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
-      backends: [expect.objectContaining({ provider: 'llamacpp', model: 'swift-model', reasoningDisabled: false })],
+      backends: [expect.objectContaining({ provider: 'my-engine', model: 'swift-model', reasoningDisabled: false })],
     })));
+  });
+
+  it('starts new local backends blank and blocks discovery and saving until fields are complete', async () => {
+    vi.spyOn(systemApi, 'getHermesBackendConfig').mockResolvedValue({
+      systemMode: 'enabled',
+      backends: [{
+        id: 'local-0', label: 'Local', provider: '', baseUrl: '', model: '',
+        apiMode: 'chat-completions', timeoutSeconds: 30, contextWindow: 65536, healthy: true,
+        toolCapable: true, detail: null, lastValidatedAt: null, validationStatus: 'OK',
+        apiKeyConfigured: false, reasoningDisabled: false,
+      }],
+      routes: [], profiles: [], fallback: null, globalOverride: null,
+    });
+    const discover = vi.spyOn(systemApi, 'getHermesFallbackModels').mockResolvedValue({ models: [], items: [] });
+    renderPage(<AdminSystemPage />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Add local backend' }));
+
+    const engineInputs = screen.getAllByRole('textbox', { name: 'Engine' });
+    const baseUrlInputs = screen.getAllByRole('textbox', { name: 'OpenAI-compatible base URL' });
+    expect(engineInputs.at(-1)).toHaveValue('');
+    expect(baseUrlInputs.at(-1)).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Load local models' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save and apply' })).toBeDisabled();
+    expect(discover).not.toHaveBeenCalled();
   });
   it('renders configured AI backends and routes', async () => {
     vi.spyOn(systemApi, 'getHermesBackendConfig').mockResolvedValue({
@@ -45,10 +71,10 @@ describe('AdminSystemPage', () => {
           apiKeyConfigured: true, reasoningDisabled: false,
         },
         {
-          id: 'local-0', label: 'Local', provider: 'ollama', baseUrl: 'http://ollama:11434', model: 'qwen',
+          id: 'local-0', label: 'Local', provider: 'custom-engine', baseUrl: 'http://custom-engine:11434', model: 'qwen',
           apiMode: 'chat-completions', timeoutSeconds: 30, contextWindow: 8192, healthy: true,
           toolCapable: true, detail: null, lastValidatedAt: null, validationStatus: 'OK',
-          apiKeyConfigured: false, reasoningDisabled: true,
+          apiKeyConfigured: false, reasoningDisabled: false,
         },
       ],
       routes: [{
@@ -87,10 +113,10 @@ describe('AdminSystemPage', () => {
           apiKeyConfigured: true, reasoningDisabled: false,
         },
         {
-          id: 'local-0', label: 'Local', provider: 'ollama', baseUrl: 'http://ollama:11434', model: 'qwen',
+          id: 'local-0', label: 'Local', provider: 'custom-engine', baseUrl: 'http://custom-engine:11434', model: 'qwen',
           apiMode: 'chat-completions', timeoutSeconds: 30, contextWindow: 8192, healthy: true,
           toolCapable: true, detail: null, lastValidatedAt: null, validationStatus: 'OK',
-          apiKeyConfigured: false, reasoningDisabled: true,
+          apiKeyConfigured: false, reasoningDisabled: false,
         },
       ],
       routes: [{
@@ -124,10 +150,10 @@ describe('AdminSystemPage', () => {
         toolCapable: true, detail: null, lastValidatedAt: null, validationStatus: 'OK',
         apiKeyConfigured: true, reasoningDisabled: false,
       }, {
-        id: 'local-0', label: 'Local', provider: 'ollama', baseUrl: 'http://ollama:11434', model: 'qwen',
+        id: 'local-0', label: 'Local', provider: 'custom-engine', baseUrl: 'http://custom-engine:11434', model: 'qwen',
         apiMode: 'chat-completions', timeoutSeconds: 30, contextWindow: 8192, healthy: true,
         toolCapable: true, detail: null, lastValidatedAt: null, validationStatus: 'OK',
-        apiKeyConfigured: false, reasoningDisabled: true,
+        apiKeyConfigured: false, reasoningDisabled: false,
       }],
       routes: [], profiles: [], fallback: null, globalOverride: null,
     });

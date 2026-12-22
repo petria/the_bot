@@ -20,8 +20,8 @@ import tools.jackson.databind.json.JsonMapper;
 class LocalLlmClientTest {
 
   @ParameterizedTest
-  @ValueSource(strings = {"vllm", "llamacpp"})
-  void discoversModelsUsingBearerAuthenticationWithoutOllamaMetadata(String provider) throws Exception {
+  @ValueSource(strings = {"custom-engine", "another-engine"})
+  void discoversModelsUsingBearerAuthenticationWithoutNativeMetadata(String provider) throws Exception {
     HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     AtomicInteger requests = new AtomicInteger();
     server.createContext("/v1/models", exchange -> {
@@ -39,7 +39,7 @@ class LocalLlmClientTest {
       assertThat(response.models()).containsExactly("Qwen/Qwen3-Coder");
       assertThat(response.items().getFirst().toolCapable()).isNull();
       assertThat(requests.get()).isEqualTo(1);
-      assertThat(LocalLlmClient.normalizeProvider(provider.toUpperCase())).isEqualTo(provider);
+      assertThat(LocalLlmClient.normalizeProvider(provider.toUpperCase())).isEqualTo(provider.toUpperCase());
     } finally {
       server.stop(0);
     }
@@ -74,7 +74,7 @@ class LocalLlmClientTest {
     try {
       LocalLlmClient client = client();
       for (String path : new String[]{"/v1", "/large", "/error"}) {
-        assertThatThrownBy(() -> client.discover("llamacpp", baseUrl(server).resolve(path), "test-token"))
+        assertThatThrownBy(() -> client.discover("custom-engine", baseUrl(server).resolve(path), "test-token"))
             .isInstanceOf(HermesValidationException.class)
             .hasMessage("Local LLM request failed")
             .hasNoCause();
@@ -114,8 +114,8 @@ class LocalLlmClientTest {
     try {
       LocalLlmClient client = client();
       URI baseUrl = baseUrl(server);
-      client.validateChat("llamacpp", baseUrl, "model-\u00e9", "test-token", false);
-      client.validateToolCall("llamacpp", baseUrl, "model-\u00e9", "test-token", false);
+      client.validateChat("custom-engine", baseUrl, "model-\u00e9", "test-token", false);
+      client.validateToolCall("custom-engine", baseUrl, "model-\u00e9", "test-token", false);
       assertThat(validRequests.get()).isEqualTo(2);
     } finally {
       server.stop(0);

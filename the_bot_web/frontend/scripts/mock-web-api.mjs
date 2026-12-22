@@ -591,16 +591,16 @@ const hermesBackends = {
       detail: null, lastValidatedAt: null, validationStatus: 'OK', apiKeyConfigured: true, reasoningDisabled: false,
     },
     {
-      id: 'local-0', label: 'Local 3090', provider: 'llamacpp', baseUrl: 'http://192.168.0.55:8080/v1',
+      id: 'local-0', label: 'Local 3090', provider: 'custom-engine', baseUrl: 'http://192.168.0.55:8080/v1',
       model: 'flash-next', apiMode: 'chat-completions', timeoutSeconds: 120, contextWindow: 65_536,
       healthy: true, toolCapable: true, detail: null, lastValidatedAt: null, validationStatus: 'OK',
-      apiKeyConfigured: false, reasoningDisabled: true,
+      apiKeyConfigured: false, reasoningDisabled: false,
     },
     {
-      id: 'local-1', label: 'Remote 5090', provider: 'llamacpp', baseUrl: 'http://192.168.0.60:8080/v1',
+      id: 'local-1', label: 'Remote 5090', provider: 'custom-engine', baseUrl: 'http://192.168.0.60:8080/v1',
       model: 'flash-next', apiMode: 'chat-completions', timeoutSeconds: 120, contextWindow: 131_072,
       healthy: false, toolCapable: null, detail: 'No slots loaded', lastValidatedAt: null,
-      validationStatus: 'NOT_VALIDATED', apiKeyConfigured: false, reasoningDisabled: true,
+      validationStatus: 'NOT_VALIDATED', apiKeyConfigured: false, reasoningDisabled: false,
     },
   ],
   routes: [
@@ -609,7 +609,7 @@ const hermesBackends = {
       apiMode: 'responses', timeoutSeconds: 30, contextWindow: 100_000, healthy: true, toolCapable: true, detail: null,
     },
     {
-      id: 'tools', label: 'Tool calling', backendId: 'local-0', provider: 'llamacpp', baseUrl: 'http://192.168.0.55:8080/v1',
+      id: 'tools', label: 'Tool calling', backendId: 'local-0', provider: 'custom-engine', baseUrl: 'http://192.168.0.55:8080/v1',
       model: 'flash-next', apiMode: 'chat-completions', timeoutSeconds: 120, contextWindow: 65_536,
       healthy: true, toolCapable: true, detail: null,
     },

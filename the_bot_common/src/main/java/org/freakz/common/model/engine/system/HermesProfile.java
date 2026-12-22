@@ -2,7 +2,7 @@ package org.freakz.common.model.engine.system;
 
 /**
  * A logical Hermes profile that owns its provider configuration directly.
- * Supported providers: {@code openai}, {@code ollama}, {@code lmstudio}, {@code vllm}, {@code llamacpp}.
+ * The provider value is OpenAI or a descriptive local engine name.
  * <p>
  * Each profile id (chat, ai-command) is the logical route target.
  */
@@ -11,11 +11,11 @@ public record HermesProfile(
         String id,
         /** Human-readable label shown in the UI. */
         String label,
-        /** Provider: openai, ollama, lmstudio, vllm, or llamacpp. Required. */
+        /** OpenAI or the descriptive local engine name. May be blank for an incomplete migrated backend. */
         String provider,
-        /** Base URL for the API endpoint. Required for local providers; nullable for openai. */
+        /** Base URL for the API endpoint. Required before a local backend is applied. */
         String baseUrl,
-        /** Model name to use. Required for every provider. */
+        /** Model name to use. Required before a local backend is applied. */
         String model,
         /** API mode: responses or chat-completions. */
         String apiMode,
@@ -24,7 +24,7 @@ public record HermesProfile(
         Boolean healthy,
         Boolean toolCapable,
         String detail,
-        /** Context window size (tokens). Meaningful for ollama; nullable for openai. Passed to the Hermes profile config at runtime for local providers. */
+        /** Context window size (tokens). Passed to the Hermes profile config for local providers. */
         Integer contextWindow,
         Boolean fallbackAllowed,
         String activeProvider,
@@ -131,30 +131,15 @@ public record HermesProfile(
   }
 
   public HermesProfile {
-    if (provider == null || provider.isBlank()) {
-      throw new IllegalArgumentException("provider is required");
-    }
-    String prov = provider.trim().toLowerCase();
-    if (!"openai".equals(prov)
-        && !"ollama".equals(prov)
-        && !"lmstudio".equals(prov)
-        && !"vllm".equals(prov)
-        && !"llamacpp".equals(prov)) {
-      throw new IllegalArgumentException(
-          "provider must be openai, ollama, lmstudio, vllm, or llamacpp, got: " + provider);
-    }
-    // Provider-specific validation
-    if ("openai".equals(prov)) {
+    String prov = provider == null ? "" : provider.trim();
+    if ("openai".equalsIgnoreCase(prov)) {
       if (model == null || model.isBlank()) {
         throw new IllegalArgumentException("provider=openai requires a non-blank model");
       }
-    } else {
-      if (baseUrl == null || baseUrl.isBlank()) {
-        throw new IllegalArgumentException("local provider requires a non-blank baseUrl");
-      }
-      if (model == null || model.isBlank()) {
-        throw new IllegalArgumentException("local provider requires a non-blank model");
-      }
+    }
+    // This response model can represent an incomplete migrated local backend.
+    // HermesFallbackService validates required fields before applying it.
+    if (!"openai".equalsIgnoreCase(prov)) {
       if (contextWindow != null && contextWindow <= 0) {
         throw new IllegalArgumentException(
             "local provider contextWindow must be positive when non-null, got: " + contextWindow);

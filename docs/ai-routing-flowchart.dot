@@ -52,7 +52,7 @@ digraph AiRouting {
   fallback_ok [shape=diamond, label="Shared local fallback enabled\nAND allowed for this profile?", fillcolor="#ffffff"];
 
   openai [label="OpenAI / Codex backend\nProfile-specific model", fillcolor="#d9f0ff"];
-  local [label="Local OpenAI-compatible runner\nOllama / LM Studio / vLLM\nEndpoint + model + context window", fillcolor="#dcf5df"];
+  local [label="Local OpenAI-compatible runner\nCustom engine name\nEndpoint + model + context window", fillcolor="#dcf5df"];
   failed [label="Fail closed\nNo silent route change", fillcolor="#ffe0e0", color="#a33a3a"];
 
   guard [label="bot-engine response parser and guard\nRecognize final/tool envelopes\nExecute allowed callback tool\nSend tool result back to Hermes\nOnly final chat-safe text is published", fillcolor="#e4f5e9"];
@@ -60,7 +60,7 @@ digraph AiRouting {
   alerts [label="Admin alerts\nOverride enabled/disabled\nFallback activated/restored\nRejected structured output", fillcolor="#f3e4ff"];
 
   profile_settings [label="Per-profile controls\nchat / coder / ai-command\nProvider, model, API mode, timeout", fillcolor="#fff1cc"];
-  local_profile [label="Direct local profile controls\nOllama / LM Studio / vLLM\nBase URL, model, context, API key", fillcolor="#fff1cc"];
+  local_profile [label="Direct local profile controls\nEngine name, base URL, model, context, API key", fillcolor="#fff1cc"];
   fallback_settings [label="Shared local fallback controls\nEnable, runner, endpoint, model,\ncontext, API key, validate", fillcolor="#fff1cc"];
   fallback_toggle [label="Per OpenAI profile\nAllow local LLM fallback", fillcolor="#fff1cc"];
   override_toggle [label="Emergency local override toggle\nForces chat + coder + ai-command\nto the shared local backend", fillcolor="#ffd6a8", color="#c05a00", penwidth=2];

@@ -77,7 +77,7 @@ public class HermesProviderTransitionAlertService {
           "ALERT: AI global local override backend is unavailable. AI requests are failing closed. "
               + "Provider=%s model=%s endpoint=%s"
                   .formatted(
-                      displayProvider(firstNonBlank(response.globalOverride().provider(), "local LLM")),
+                      firstNonBlank(response.globalOverride().provider(), "local LLM"),
                       firstNonBlank(response.globalOverride().model(), "unknown"),
                       firstNonBlank(response.globalOverride().baseUrl(), "unknown")));
     } else if (Boolean.TRUE.equals(healthy) && Boolean.FALSE.equals(previousOverrideHealthy)) {
@@ -92,7 +92,7 @@ public class HermesProviderTransitionAlertService {
     String model = fallback == null ? "unknown" : fallback.model();
     String provider = fallback == null
         ? "local LLM"
-        : displayProvider(firstNonBlank(fallback.provider(), "local LLM"));
+        : firstNonBlank(fallback.provider(), "local LLM");
     return "ALERT: Hermes %s switched to %s. Reason: %s. Fallback: %s at %s"
         .formatted(
             profile.id(),
@@ -128,15 +128,6 @@ public class HermesProviderTransitionAlertService {
       }
     }
     return "";
-  }
-
-  private String displayProvider(String provider) {
-    return switch (provider.toLowerCase()) {
-      case "ollama" -> "Ollama";
-      case "lmstudio" -> "LM Studio";
-      case "vllm" -> "vLLM";
-      default -> provider;
-    };
   }
 
   private record ProviderState(String provider, String activatedAt, String reason) {

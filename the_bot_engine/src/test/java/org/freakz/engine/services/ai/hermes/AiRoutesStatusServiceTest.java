@@ -24,11 +24,11 @@ class AiRoutesStatusServiceTest {
         "enabled",
         List.of(
             new HermesBackend("openai", "OpenAI", "openai", "https://api.openai.com/v1", "gpt-5.6-luna", "responses", 120, null, true, true, null, null, "ok", true, false),
-            new HermesBackend("local", "Local LLM", "ollama", "http://ollama.local:11434/v1", "llama3.1", "chat-completions", 120, 32768, true, true, null, null, "ok", false, true)
+            new HermesBackend("local", "Local LLM", "custom-engine", "http://custom-engine.local:11434/v1", "llama3.1", "chat-completions", 120, 32768, true, true, null, null, "ok", false, true)
         ),
         List.of(
             new HermesRoute("chat", "Hermes chat", "openai", "openai", "http://gateway.local:8643", "hermes-chat", "responses", 120, null, true, true, null),
-            new HermesRoute("ai-command", "Hermes AI command", "local", "ollama", "http://gateway.local:8645", "hermes-ai-command", "chat-completions", 120, 32768, true, true, null)
+            new HermesRoute("ai-command", "Hermes AI command", "local", "custom-engine", "http://gateway.local:8645", "hermes-ai-command", "chat-completions", 120, 32768, true, true, null)
         ))));
 
     AiRoutesStatusService service = newService(managerClient);
@@ -38,9 +38,9 @@ class AiRoutesStatusServiceTest {
     assertThat(lines).hasSize(5);
     assertThat(lines.get(0)).isEqualTo("ai: mode=enabled");
     assertThat(lines.get(1)).contains("backend openai: UP", "provider=openai", "model=gpt-5.6-luna", "tools=yes");
-    assertThat(lines.get(2)).contains("backend local: UP", "provider=ollama", "model=llama3.1", "tools=yes");
+    assertThat(lines.get(2)).contains("backend local: UP", "provider=custom-engine", "model=llama3.1", "tools=yes");
     assertThat(lines.get(3)).contains("route chat: backend=openai", "provider=openai", "model=hermes-chat", "status=UP");
-    assertThat(lines.get(4)).contains("route ai-command: backend=local", "provider=ollama", "model=hermes-ai-command", "status=UP");
+    assertThat(lines.get(4)).contains("route ai-command: backend=local", "provider=custom-engine", "model=hermes-ai-command", "status=UP");
   }
 
   @Test

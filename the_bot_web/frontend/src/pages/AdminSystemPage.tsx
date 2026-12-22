@@ -12,13 +12,6 @@ import {
   type HermesFallbackModel,
 } from '../api/adminSystem';
 
-const LOCAL_RUNNER_OPTIONS = [
-  { value: 'ollama', label: 'Ollama' },
-  { value: 'lmstudio', label: 'LM Studio' },
-  { value: 'vllm', label: 'vLLM' },
-  { value: 'llamacpp', label: 'llama.cpp' },
-];
-
 const OPENAI_MODEL_ITEMS: HermesFallbackModel[] = [
   { id: 'gpt-6-luna', suitability: 'tool-capable', label: 'GPT-6 Luna', toolCapable: true, detail: 'Supported OpenAI model' },
   { id: 'gpt-6-sol', suitability: 'tool-capable', label: 'GPT-6 Sol', toolCapable: true, detail: 'Supported OpenAI model' },
@@ -88,6 +81,9 @@ export function AdminSystemPage() {
   const hasChanges = Boolean(config && JSON.stringify(config) !== JSON.stringify(backendQuery.data));
   const hasInvalidOpenAiModel = Boolean(config?.backends.some((backend) =>
     backend.id === 'openai' && !OPENAI_MODEL_OPTIONS.includes(backend.model)));
+  const hasInvalidLocalBackend = Boolean(config?.backends.some((backend) =>
+    isLocalBackend(backend)
+    && (!backend.provider?.trim() || !backend.baseUrl?.trim() || !backend.model?.trim())));
   const discoveredModelOptions = useMemo(
     () => activeModelItems.map((model) => ({ value: model.id, label: `${model.id} - ${model.label}` })),
     [activeModelItems]
@@ -116,6 +112,11 @@ export function AdminSystemPage() {
       {hasInvalidOpenAiModel ? (
         <Alert color="yellow" variant="light" icon={<AlertCircle size={18} />}>
           The saved OpenAI model is no longer supported. Select gpt-6-luna, gpt-6-sol, gpt-6-astra, or gpt-6.1-sol before saving route changes.
+        </Alert>
+      ) : null}
+      {hasInvalidLocalBackend ? (
+        <Alert color="yellow" variant="light" icon={<AlertCircle size={18} />}>
+          Local backends need an engine name, base URL, and model before they can be saved or applied.
         </Alert>
       ) : null}
 
@@ -180,7 +181,8 @@ export function AdminSystemPage() {
                   className="system-fixed"
                   leftSection={<RefreshCw size={18} />}
                   loading={modelMutation.isPending}
-                  disabled={!selectedModelBackend || selectedModelBackend.provider === 'openai' || !selectedModelBackend.baseUrl}
+                  disabled={!selectedModelBackend || selectedModelBackend.id === 'openai'
+                    || !selectedModelBackend.provider?.trim() || !selectedModelBackend.baseUrl?.trim()}
                   onClick={() => selectedModelBackend && modelMutation.mutate(selectedModelBackend)}
                 >
                   Load local models
@@ -229,7 +231,7 @@ export function AdminSystemPage() {
                 <Button
                   leftSection={<Save size={18} />}
                   loading={saveMutation.isPending}
-                  disabled={!config || !hasChanges || hasInvalidOpenAiModel}
+                  disabled={!config || !hasChanges || hasInvalidOpenAiModel || hasInvalidLocalBackend}
                   onClick={() => config && saveMutation.mutate(config)}
                 >
                   Save and apply
@@ -284,9 +286,9 @@ export function AdminSystemPage() {
       const nextBackend: HermesBackend = {
         id: nextId,
         label: localLabel(nextId),
-        provider: source?.provider || 'ollama',
-        baseUrl: source?.baseUrl || defaultRunnerUrl(source?.provider || 'ollama'),
-        model: source?.model || '',
+        provider: '',
+        baseUrl: '',
+        model: '',
         apiMode: source?.apiMode || 'responses',
         timeoutSeconds: source?.timeoutSeconds || 120,
         contextWindow: source?.contextWindow || 65536,
@@ -296,7 +298,7 @@ export function AdminSystemPage() {
         lastValidatedAt: null,
         validationStatus: 'NOT_VALIDATED',
         apiKeyConfigured: false,
-        reasoningDisabled: nextBackendProviderDisablesReasoning(source?.provider || 'ollama'),
+        reasoningDisabled: false,
         apiKey: '',
         clearApiKey: false,
       };
@@ -377,17 +379,20 @@ function BackendCard({
           </Group>
         ) : null}
         <Group grow align="flex-start" className="system-field-row">
-          <Select
-            label="Provider"
-            data={local ? LOCAL_RUNNER_OPTIONS : [{ value: 'openai', label: 'OpenAI' }]}
-            value={backend.provider}
-            disabled={disabledProvider}
-            onChange={(value) => onChange({
-              provider: value || backend.provider,
-              baseUrl: local ? backend.baseUrl || defaultRunnerUrl(value || backend.provider) : null,
-              reasoningDisabled: nextBackendProviderDisablesReasoning(value || backend.provider),
-            })}
-          />
+          {local ? (
+            <TextInput
+              label="Engine"
+              value={backend.provider || ''}
+              placeholder="Type the engine name in use"
+              onChange={(event) => onChange({ provider: event.currentTarget.value })}
+            />
+          ) : (
+            <TextInput
+              label="Provider"
+              value={backend.provider || ''}
+              disabled={disabledProvider}
+            />
+          )}
           <TextInput
             label="OpenAI-compatible base URL"
             value={backend.baseUrl || ''}
@@ -439,14 +444,6 @@ function BackendCard({
               onChange={(apiKey) => onChange({ apiKey, clearApiKey: false })}
               onClear={(clearApiKey) => onChange({ clearApiKey, apiKey: '' })}
             />
-            {backend.provider === 'ollama' ? (
-              <Switch
-                label="Disable reasoning"
-                description="For Ollama thinking models, sends reasoning_effort=none through Hermes."
-                checked={Boolean(backend.reasoningDisabled)}
-                onChange={(event) => onChange({ reasoningDisabled: event.currentTarget.checked })}
-              />
-            ) : null}
           </Group>
         ) : null}
         <Group grow className="system-info-row">
@@ -536,23 +533,6 @@ function localIndex(id: string) {
 
 function localLabel(id: string) {
   return `#${localIndex(id)} local`;
-}
-
-function defaultRunnerUrl(provider: string) {
-  switch (provider) {
-    case 'llamacpp':
-      return 'http://localhost:8080/v1';
-    case 'lmstudio':
-      return 'http://localhost:1234/v1';
-    case 'vllm':
-      return 'http://localhost:8000/v1';
-    default:
-      return 'http://localhost:11434/v1';
-  }
-}
-
-function nextBackendProviderDisablesReasoning(provider: string) {
-  return provider === 'ollama';
 }
 
 function statusText(value: boolean | null | undefined) {

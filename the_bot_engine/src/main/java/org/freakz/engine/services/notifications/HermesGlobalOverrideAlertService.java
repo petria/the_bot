@@ -28,7 +28,7 @@ public class HermesGlobalOverrideAlertService {
           "ALERT: AI global local override enabled by %s. Forced route: %s model=%s endpoint=%s"
               .formatted(
                   actor,
-                  displayProvider(after.provider()),
+                  value(after.provider(), "local LLM"),
                   value(after.model(), "unknown"),
                   value(after.baseUrl(), "unknown"))
               + " at " + Instant.now());
@@ -38,15 +38,6 @@ public class HermesGlobalOverrideAlertService {
               .formatted(actor)
               + " at " + Instant.now());
     }
-  }
-
-  private String displayProvider(String provider) {
-    return switch (value(provider, "local LLM").toLowerCase()) {
-      case "ollama" -> "Ollama";
-      case "lmstudio" -> "LM Studio";
-      case "vllm" -> "vLLM";
-      default -> value(provider, "local LLM");
-    };
   }
 
   private String value(String value, String fallback) {
