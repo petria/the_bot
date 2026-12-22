@@ -60,7 +60,8 @@ public class HermesFallbackService implements ApplicationRunner {
   private static final String MODE_OFF = "off";
   private static final String RESPONSES = "responses";
   private static final int DEFAULT_TIMEOUT_SECONDS = 120;
-  private static final int MIN_CONTEXT_WINDOW = 65536;
+  private static final int MIN_CONTEXT_WINDOW = 32768;
+  private static final int DEFAULT_CONTEXT_WINDOW = 65536;
   private static final List<String> OPENAI_MODELS = List.of("gpt-6-luna", "gpt-6-sol", "gpt-6-astra", "gpt-6.1-sol");
   private static final String DEFAULT_OPENAI_MODEL = "gpt-6.1-sol";
 
@@ -447,6 +448,7 @@ public class HermesFallbackService implements ApplicationRunner {
       Boolean toolCapable = models.items().stream()
           .filter(model -> backend.model().equals(model.id()))
           .map(HermesFallbackModel::toolCapable)
+          .filter(value -> value != null)
           .findFirst()
           .orElse(backend.toolCapable());
       return new BackendHealth(true, toolCapable, LocalLlmClient.displayName(backend.provider()) + " backend reachable");
@@ -568,7 +570,7 @@ public class HermesFallbackService implements ApplicationRunner {
         firstNonBlank(text(source, "model"), legacyFallback.model(), properties.defaultModel()),
         firstNonBlank(text(source, "apiMode"), RESPONSES),
         intValue(source, "timeoutSeconds", DEFAULT_TIMEOUT_SECONDS),
-        normalizeContextWindow(firstNonNull(intValueOrNull(source, "contextWindow"), legacyFallback.contextWindow(), MIN_CONTEXT_WINDOW)),
+        normalizeContextWindow(firstNonNull(intValueOrNull(source, "contextWindow"), legacyFallback.contextWindow(), DEFAULT_CONTEXT_WINDOW)),
         legacyFallback.lastValidatedAt(),
         legacyFallback.validationStatus(),
         legacyFallback.toolCapable(),
@@ -691,7 +693,7 @@ public class HermesFallbackService implements ApplicationRunner {
         "",
         RESPONSES,
         DEFAULT_TIMEOUT_SECONDS,
-        MIN_CONTEXT_WINDOW,
+        DEFAULT_CONTEXT_WINDOW,
         null,
         "NOT_VALIDATED",
         null,
@@ -1206,7 +1208,7 @@ public class HermesFallbackService implements ApplicationRunner {
   }
 
   private Integer normalizeContextWindow(Integer contextWindow) {
-    return contextWindow == null ? MIN_CONTEXT_WINDOW : Math.max(contextWindow, MIN_CONTEXT_WINDOW);
+    return contextWindow == null ? DEFAULT_CONTEXT_WINDOW : Math.max(contextWindow, MIN_CONTEXT_WINDOW);
   }
 
   private void validateContextWindow(Integer contextWindow, String owner) {

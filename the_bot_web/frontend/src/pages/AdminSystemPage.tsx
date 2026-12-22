@@ -21,6 +21,18 @@ const OPENAI_MODEL_ITEMS: HermesFallbackModel[] = [
 
 const OPENAI_MODEL_OPTIONS = OPENAI_MODEL_ITEMS.map((model) => model.id);
 
+const DEFAULT_CONTEXT_WINDOW = 65536;
+const CONTEXT_WINDOW_OPTIONS = [
+  { value: '32768', label: '32K' },
+  { value: '65536', label: '64K' },
+  { value: '131072', label: '128K' },
+  { value: '262144', label: '256K' },
+  { value: '393216', label: '384K' },
+  { value: '524288', label: '512K' },
+  { value: '786432', label: '768K' },
+  { value: '1048576', label: '1M' },
+];
+
 export function AdminSystemPage() {
   const queryClient = useQueryClient();
   const backendQuery = useQuery({
@@ -291,7 +303,7 @@ export function AdminSystemPage() {
         model: '',
         apiMode: source?.apiMode || 'responses',
         timeoutSeconds: source?.timeoutSeconds || 120,
-        contextWindow: source?.contextWindow || 65536,
+        contextWindow: source?.contextWindow || DEFAULT_CONTEXT_WINDOW,
         healthy: null,
         toolCapable: null,
         detail: 'Local backend has not been validated',
@@ -430,12 +442,11 @@ function BackendCard({
         ) : null}
         {local ? (
           <Group grow align="flex-start" className="system-field-row">
-            <NumberInput
+            <Select
               label="Context window"
-              min={65536}
-              step={1024}
-              value={backend.contextWindow || 65536}
-              onChange={(value) => onChange({ contextWindow: typeof value === 'number' ? value : 65536 })}
+              data={contextWindowOptions(backend.contextWindow)}
+              value={contextWindowValue(backend.contextWindow)}
+              onChange={(value) => value && onChange({ contextWindow: Number(value) })}
             />
             <CredentialFields
               configured={Boolean(backend.apiKeyConfigured)}
@@ -533,6 +544,21 @@ function localIndex(id: string) {
 
 function localLabel(id: string) {
   return `#${localIndex(id)} local`;
+}
+
+function contextWindowValue(contextWindow: number | null | undefined) {
+  return (contextWindow || DEFAULT_CONTEXT_WINDOW).toString();
+}
+
+function contextWindowOptions(contextWindow: number | null | undefined) {
+  const value = contextWindowValue(contextWindow);
+  if (CONTEXT_WINDOW_OPTIONS.some((option) => option.value === value)) {
+    return CONTEXT_WINDOW_OPTIONS;
+  }
+  return [
+    ...CONTEXT_WINDOW_OPTIONS,
+    { value, label: `${value} tokens (current)` },
+  ];
 }
 
 function statusText(value: boolean | null | undefined) {
