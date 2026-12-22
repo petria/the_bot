@@ -69,6 +69,34 @@ class HermesFallbackServiceTest {
   }
 
   @Test
+  void backendHealthAllowsDiscoveredModelWithUnknownToolCapability() throws Exception {
+    createProfiles("chat", "ai-command");
+    LocalLlmClient client = localClient();
+    when(client.discover(anyString(), any(), any())).thenReturn(new HermesFallbackModelsResponse(
+        List.of("qwen3.5:27b"),
+        List.of(new HermesFallbackModel(
+            "qwen3.5:27b", "unknown", "tool support unknown", null, "metadata unavailable"))));
+    HermesFallbackService service = service(healthyRestTemplate(), mock(HermesGatewayService.class), client, propertiesWithKey());
+    service.run(new DefaultApplicationArguments());
+
+    HermesBackendConfigResponse response = service.updateBackendConfig(new HermesBackendConfigUpdateRequest(
+        "enabled",
+        List.of(openAiBackend("gpt-6.1-sol"), localBackend("local-0", "custom-engine", "qwen3.5:27b", "secret-key")),
+        List.of(
+            new HermesRouteUpdate("chat", "Chat", "local-0"),
+            new HermesRouteUpdate("ai-command", "Commands", "openai"))));
+
+    assertThat(response.backends().stream()
+        .filter(backend -> "local-0".equals(backend.id()))
+        .findFirst()
+        .orElseThrow())
+        .satisfies(backend -> {
+          assertThat(backend.healthy()).isTrue();
+          assertThat(backend.toolCapable()).isNull();
+        });
+  }
+
+  @Test
   void defaultConfigUsesOpenAiAndBlankLocalBackend() throws Exception {
     createProfiles("chat", "ai-command");
     RestTemplate restTemplate = healthyRestTemplate();

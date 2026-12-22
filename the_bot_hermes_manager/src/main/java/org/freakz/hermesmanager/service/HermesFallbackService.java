@@ -448,6 +448,7 @@ public class HermesFallbackService implements ApplicationRunner {
       Boolean toolCapable = models.items().stream()
           .filter(model -> backend.model().equals(model.id()))
           .map(HermesFallbackModel::toolCapable)
+          .filter(value -> value != null)
           .findFirst()
           .orElse(backend.toolCapable());
       return new BackendHealth(true, toolCapable, LocalLlmClient.displayName(backend.provider()) + " backend reachable");
