@@ -555,7 +555,7 @@ class HermesFallbackServiceTest {
 
     service.updateBackendConfig(new HermesBackendConfigUpdateRequest(
         "enabled",
-        List.of(openAiBackend("gpt-6.1-sol"), localBackend("local-0", "qwen3.5:27b", null)),
+        List.of(openAiBackend("gpt-6.1-sol"), localBackend("local-0", "custom-engine", "qwen3.5:27b", null, 32768)),
         List.of(
             new HermesRouteUpdate("chat", "Hermes chat", "local-0"),
             new HermesRouteUpdate("ai-command", "Hermes AI command", "openai"))));
@@ -566,12 +566,12 @@ class HermesFallbackServiceTest {
     List<Map<String, Object>> providers = (List<Map<String, Object>>) chatYaml.get("custom_providers");
     assertThat(providers).hasSize(1);
     Map<String, Object> provider = providers.get(0);
-    assertThat(provider.get("context_length")).isEqualTo(65536);
+    assertThat(provider.get("context_length")).isEqualTo(32768);
     Map<String, Object> models = (Map<String, Object>) provider.get("models");
     assertThat(models).isNotNull();
     Map<String, Object> modelConfig = (Map<String, Object>) models.get("qwen3.5:27b");
     assertThat(modelConfig).isNotNull();
-    assertThat(modelConfig.get("context_length")).isEqualTo(65536);
+    assertThat(modelConfig.get("context_length")).isEqualTo(32768);
 
     Map<String, Object> aiCommandYaml = yamlMapper.readValue(
         Files.readAllBytes(tempDir.resolve("profiles/ai-command/config.yaml")), new TypeReference<>() {});
@@ -702,6 +702,10 @@ class HermesFallbackServiceTest {
   }
 
   private HermesBackendUpdate localBackend(String id, String provider, String model, String apiKey) {
+    return localBackend(id, provider, model, apiKey, 65536);
+  }
+
+  private HermesBackendUpdate localBackend(String id, String provider, String model, String apiKey, int contextWindow) {
     return new HermesBackendUpdate(
         id,
         "#" + id.substring(id.indexOf('-') + 1) + " local",
@@ -710,7 +714,7 @@ class HermesFallbackServiceTest {
         model,
         "responses",
         120,
-        65536,
+        contextWindow,
         apiKey,
         false,
         true);

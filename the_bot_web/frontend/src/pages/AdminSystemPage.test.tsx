@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import * as systemApi from '../api/adminSystem';
@@ -60,6 +60,38 @@ describe('AdminSystemPage', () => {
     expect(screen.getByRole('button', { name: 'Save and apply' })).toBeDisabled();
     expect(discover).not.toHaveBeenCalled();
   });
+
+  it('offers the context window steps and saves the selected value', async () => {
+    vi.spyOn(systemApi, 'getHermesBackendConfig').mockResolvedValue({
+      systemMode: 'enabled',
+      backends: [{
+        id: 'local-0', label: 'Local', provider: 'custom-engine', baseUrl: 'http://custom-engine:11434', model: 'qwen',
+        apiMode: 'chat-completions', timeoutSeconds: 30, contextWindow: 65536, healthy: true,
+        toolCapable: true, detail: null, lastValidatedAt: null, validationStatus: 'OK',
+        apiKeyConfigured: false, reasoningDisabled: false,
+      }],
+      routes: [], profiles: [], fallback: null, globalOverride: null,
+    });
+    const save = vi.spyOn(systemApi, 'updateHermesBackendConfig').mockImplementation(async (value) => value);
+    renderPage(<AdminSystemPage />);
+    const user = userEvent.setup();
+
+    const contextInput = await screen.findByRole('textbox', { name: 'Context window' });
+    expect(contextInput).toHaveValue('64K');
+    await user.click(contextInput);
+    const labels = ['32K', '64K', '128K', '256K', '384K', '512K', '768K', '1M'];
+    const contextList = screen.getByRole('listbox', { name: 'Context window', hidden: true });
+    const options = within(contextList).getAllByRole('option', { hidden: true });
+    expect(options.map((option) => option.textContent)).toEqual(labels);
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
+    expect(contextInput).toHaveValue('384K');
+    await user.click(screen.getByRole('button', { name: 'Save and apply' }));
+
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      backends: [expect.objectContaining({ contextWindow: 393216 })],
+    })));
+  });
+
   it('renders configured AI backends and routes', async () => {
     vi.spyOn(systemApi, 'getHermesBackendConfig').mockResolvedValue({
       systemMode: 'enabled',
