@@ -1,8 +1,16 @@
 package org.freakz.common.spring.rest;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+
+import jakarta.annotation.PreDestroy;
 import org.freakz.common.model.system.SystemStatusResponse;
+import org.freakz.common.model.media.MediaStorageChangedEvent;
 import org.freakz.common.model.mobile.MobileNotificationEvent;
 import org.freakz.common.model.mobile.NotificationSignature;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
@@ -14,10 +22,17 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class RestBotWebSystemClient {
 
+  private static final Logger log = LoggerFactory.getLogger(RestBotWebSystemClient.class);
+
   private final RestTemplate restTemplate;
   private final String baseUrl;
   private final String signingKey;
   private final JsonMapper mapper = JsonMapper.builder().findAndAddModules().build();
+  private final ExecutorService mediaStorageEventExecutor = Executors.newSingleThreadExecutor(runnable -> {
+    Thread thread = new Thread(runnable, "media-storage-change-publisher");
+    thread.setDaemon(true);
+    return thread;
+  });
 
   public RestBotWebSystemClient(
       RestTemplate restTemplate,
@@ -50,6 +65,33 @@ public class RestBotWebSystemClient {
         HttpMethod.POST,
         new HttpEntity<>(body, headers),
         Void.class);
+  }
+
+  public ResponseEntity<Void> publishMediaStorageChanged(MediaStorageChangedEvent event) {
+    return restTemplate.exchange(
+        baseUrl + "/internal/media/events",
+        HttpMethod.POST,
+        new HttpEntity<>(event),
+        Void.class);
+  }
+
+  public void publishMediaStorageChangedAsync(MediaStorageChangedEvent event) {
+    try {
+      mediaStorageEventExecutor.execute(() -> {
+        try {
+          publishMediaStorageChanged(event);
+        } catch (RuntimeException e) {
+          log.debug("Unable to publish media storage change: {}", e.getMessage());
+        }
+      });
+    } catch (RejectedExecutionException e) {
+      log.debug("Media storage change publisher is stopped");
+    }
+  }
+
+  @PreDestroy
+  public void close() {
+    mediaStorageEventExecutor.shutdownNow();
   }
 
   private String trimTrailingSlash(String value) {

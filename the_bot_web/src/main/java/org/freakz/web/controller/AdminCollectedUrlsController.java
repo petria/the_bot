@@ -1,20 +1,28 @@
 package org.freakz.web.controller;
 
-import java.nio.file.Path;
-import java.time.Clock;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 import org.freakz.common.model.engine.system.MediaStorageSettingsResponse;
 import org.freakz.common.spring.rest.RestEngineClient;
 import org.freakz.common.urlarchive.UrlArchiveListItem;
-import org.freakz.common.urlarchive.UrlArchiveStore;
+import org.freakz.web.media.MediaMetadataService;
+import org.freakz.web.media.MediaMetadataStreamService;
+import org.freakz.web.media.MediaMetadataStreamService.MetadataStreamComplete;
+import org.freakz.web.media.MediaMetadataStreamService.MetadataStreamMeta;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -23,11 +31,29 @@ import tools.jackson.databind.json.JsonMapper;
 public class AdminCollectedUrlsController {
 
   private final RestEngineClient engineClient;
-  private final JsonMapper jsonMapper;
+  private final MediaMetadataService metadataService;
+  private final MediaMetadataStreamService streamService;
 
   public AdminCollectedUrlsController(RestEngineClient engineClient, JsonMapper jsonMapper) {
+    this(engineClient, jsonMapper, new MediaMetadataService(jsonMapper), new MediaMetadataStreamService());
+  }
+
+  public AdminCollectedUrlsController(
+      RestEngineClient engineClient,
+      JsonMapper jsonMapper,
+      MediaMetadataService metadataService) {
+    this(engineClient, jsonMapper, metadataService, new MediaMetadataStreamService());
+  }
+
+  @Autowired
+  public AdminCollectedUrlsController(
+      RestEngineClient engineClient,
+      JsonMapper jsonMapper,
+      MediaMetadataService metadataService,
+      MediaMetadataStreamService streamService) {
     this.engineClient = engineClient;
-    this.jsonMapper = jsonMapper;
+    this.metadataService = metadataService;
+    this.streamService = streamService;
   }
 
   @GetMapping
@@ -49,7 +75,7 @@ public class AdminCollectedUrlsController {
       if (settings.storageDir() == null || settings.storageDir().isBlank()) {
         return CollectedUrlsResponse.from(settings, List.of(), "Media storage directory is not configured");
       }
-      List<UrlArchiveListItem> accessibleItems = urlArchiveStore(settings).listActive();
+      List<UrlArchiveListItem> accessibleItems = metadataService.urlSnapshot(settings).items();
       int accessibleCount = accessibleItems.size();
       List<String> providers = accessibleItems.stream()
           .map(item -> item.provider() == null || item.provider().isBlank() ? "Web" : item.provider())
@@ -71,16 +97,60 @@ public class AdminCollectedUrlsController {
     return getCollectedUrls(null, null, null, null);
   }
 
-  private UrlArchiveStore urlArchiveStore(MediaStorageSettingsResponse settings) {
-    Path storageDir = Path.of(settings.storageDir());
-    Path metadataDir = settings.urlMetadataDir() == null || settings.urlMetadataDir().isBlank()
-        ? storageDir.resolve("url-metadata")
-        : Path.of(settings.urlMetadataDir());
-    if (Boolean.TRUE.equals(settings.urlMetadataMigration())) {
-      return new UrlArchiveStore(
-          storageDir, metadataDir, storageDir.resolve("url-metadata"), jsonMapper, Clock.systemUTC());
+  @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+  public ResponseEntity<SseEmitter> stream() {
+    return streamResponse(streamService.start(this::writeStream));
+  }
+
+  private void writeStream(SseEmitter emitter) throws Exception {
+    ResponseEntity<MediaStorageSettingsResponse> response = engineClient.getMediaStorageSettings();
+    MediaStorageSettingsResponse settings = response.getBody();
+    if (!response.getStatusCode().is2xxSuccessful() || settings == null) {
+      throw new IllegalStateException("Could not load media storage settings");
     }
-    return new UrlArchiveStore(storageDir, metadataDir, jsonMapper);
+    if (!Boolean.TRUE.equals(settings.enabled())) {
+      sendMeta(emitter, settings, "Media storage is disabled");
+      sendComplete(emitter, 0, false);
+      return;
+    }
+    if (settings.storageDir() == null || settings.storageDir().isBlank()) {
+      sendMeta(emitter, settings, "Media storage directory is not configured");
+      sendComplete(emitter, 0, false);
+      return;
+    }
+
+    sendMeta(emitter, settings, settings.detail());
+    AtomicInteger receivedItems = new AtomicInteger();
+    AtomicBoolean cacheHit = new AtomicBoolean(true);
+    MediaMetadataService.SnapshotResult<UrlArchiveListItem> result = metadataService.streamUrls(
+        settings,
+        batch -> {
+          if (!batch.isEmpty()) {
+            receivedItems.addAndGet(batch.size());
+            emitter.send(SseEmitter.event().name("batch").data(batch));
+          }
+        });
+    cacheHit.set(result.cacheHit());
+    sendComplete(emitter, receivedItems.get(), cacheHit.get());
+  }
+
+  private void sendMeta(SseEmitter emitter, MediaStorageSettingsResponse settings, String detail) throws Exception {
+    emitter.send(SseEmitter.event().name("meta").data(new MetadataStreamMeta(
+        Boolean.TRUE.equals(settings.enabled()), settings.storageDir(), settings.publicUrlPrefix(), detail)));
+  }
+
+  private void sendComplete(SseEmitter emitter, int receivedItems, boolean cacheHit) throws Exception {
+    emitter.send(SseEmitter.event().name("complete")
+        .data(new MetadataStreamComplete(receivedItems, cacheHit)));
+  }
+
+  private ResponseEntity<SseEmitter> streamResponse(SseEmitter emitter) {
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noCache())
+        .header(HttpHeaders.CONNECTION, "keep-alive")
+        .header("X-Accel-Buffering", "no")
+        .contentType(MediaType.TEXT_EVENT_STREAM)
+        .body(emitter);
   }
 
   private boolean matchesFilters(UrlArchiveListItem item, String provider, String query) {

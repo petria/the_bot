@@ -8,6 +8,7 @@ import java.nio.file.StandardCopyOption;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -17,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import org.freakz.common.util.BatchConsumer;
 import tools.jackson.databind.json.JsonMapper;
 
 public class UrlArchiveStore {
@@ -124,53 +126,101 @@ public class UrlArchiveStore {
   }
 
   public List<UrlArchiveListItem> listActive() throws IOException {
-    Map<String, UrlArchiveRecord> localRecords = readRecords(metadataDir);
-    Set<String> localFileNames = new HashSet<>();
-    for (String id : localRecords.keySet()) {
-      localFileNames.add(recordPath(metadataDir, id).getFileName().toString());
-    }
-    Map<String, UrlArchiveRecord> legacyRecords = hasLegacyMetadataDir()
-        ? readRecords(legacyMetadataDir, localFileNames)
-        : Map.of();
-    Map<String, UrlArchiveRecord> merged = new LinkedHashMap<>(legacyRecords);
-    Set<String> expiredIds = new HashSet<>();
+    List<UrlArchiveListItem> items = new ArrayList<>();
+    forEachActive(Integer.MAX_VALUE, batch -> items.addAll(batch));
+    items.sort(Comparator
+        .comparing(UrlArchiveListItem::createdAt, Comparator.nullsLast(Comparator.reverseOrder()))
+        .thenComparing(UrlArchiveListItem::id, Comparator.nullsLast(Comparator.naturalOrder())));
+    return List.copyOf(items);
+  }
 
-    for (var entry : localRecords.entrySet()) {
-      String id = entry.getKey();
-      UrlArchiveRecord record = entry.getValue();
-      if (isExpired(record)) {
-        merged.remove(id);
-        expiredIds.add(id);
-      } else {
-        merged.put(id, record);
-        expiredIds.remove(id);
-      }
+  public void forEachActive(int batchSize, BatchConsumer<UrlArchiveListItem> consumer) throws IOException {
+    if (batchSize < 1) {
+      throw new IllegalArgumentException("Batch size must be greater than zero");
     }
+    List<UrlArchiveListItem> batch = new ArrayList<>();
+    Map<String, UrlArchiveRecord> localRecords = new LinkedHashMap<>();
+    readRecords(metadataDir, Set.of(), records -> {
+      for (UrlArchiveRecord record : records) {
+        localRecords.put(record.getId(), record);
+        if (!isExpired(record)) {
+          addItem(batch, UrlArchiveListItem.fromRecord(record), batchSize, consumer);
+        }
+      }
+    });
+
+    Map<String, UrlArchiveRecord> legacyRecords = new LinkedHashMap<>();
     if (hasLegacyMetadataDir()) {
-      for (var entry : legacyRecords.entrySet()) {
-        if (!localRecords.containsKey(entry.getKey()) && !isExpired(entry.getValue())) {
-          merged.putIfAbsent(entry.getKey(), entry.getValue());
+      Set<String> localFileNames = new HashSet<>();
+      for (String id : localRecords.keySet()) {
+        localFileNames.add(recordPath(metadataDir, id).getFileName().toString());
+      }
+      readRecords(legacyMetadataDir, localFileNames, records -> {
+        for (UrlArchiveRecord record : records) {
+          legacyRecords.put(record.getId(), record);
+          if (!localRecords.containsKey(record.getId()) && !isExpired(record)) {
+            addItem(batch, UrlArchiveListItem.fromRecord(record), batchSize, consumer);
+          }
+        }
+      });
+    }
+
+    for (UrlArchiveRecord record : localRecords.values()) {
+      if (isExpired(record)) {
+        deleteQuietly(recordPath(metadataDir, record.getId()));
+        if (hasLegacyMetadataDir()) {
+          deleteQuietly(recordPath(legacyMetadataDir, record.getId()));
         }
       }
     }
-    for (var entry : merged.entrySet()) {
-      if (isExpired(entry.getValue())) {
-        expiredIds.add(entry.getKey());
+    for (UrlArchiveRecord record : legacyRecords.values()) {
+      if (isExpired(record)) {
+        deleteQuietly(recordPath(legacyMetadataDir, record.getId()));
+        if (!localRecords.containsKey(record.getId())) {
+          deleteQuietly(recordPath(metadataDir, record.getId()));
+        }
       }
     }
-    for (String id : expiredIds) {
-      deleteQuietly(recordPath(metadataDir, id));
-      if (hasLegacyMetadataDir()) {
-        deleteQuietly(recordPath(legacyMetadataDir, id));
+    if (!batch.isEmpty()) {
+      consumer.accept(List.copyOf(batch));
+    }
+  }
+
+  private void addItem(
+      List<UrlArchiveListItem> batch,
+      UrlArchiveListItem item,
+      int batchSize,
+      BatchConsumer<UrlArchiveListItem> consumer) throws IOException {
+    batch.add(item);
+    if (batch.size() >= batchSize) {
+      consumer.accept(List.copyOf(batch));
+      batch.clear();
+    }
+  }
+
+  private void readRecords(
+      Path directory,
+      Set<String> skipFileNames,
+      BatchConsumer<UrlArchiveRecord> consumer) throws IOException {
+    if (!Files.isDirectory(directory)) {
+      return;
+    }
+    try (var paths = Files.list(directory)) {
+      for (Path path : paths.filter(path -> path.getFileName().toString().endsWith(".json")).toList()) {
+        if (skipFileNames.contains(path.getFileName().toString())) {
+          continue;
+        }
+        UrlArchiveRecord record;
+        try {
+          record = jsonMapper.readValue(path.toFile(), UrlArchiveRecord.class);
+        } catch (Exception ignored) {
+          continue;
+        }
+        if (record.getId() != null && !record.getId().isBlank()) {
+          consumer.accept(List.of(record));
+        }
       }
     }
-    return merged.values().stream()
-        .filter(record -> !isExpired(record))
-        .map(UrlArchiveListItem::fromRecord)
-        .sorted(Comparator
-            .comparing(UrlArchiveListItem::createdAt, Comparator.nullsLast(Comparator.reverseOrder()))
-            .thenComparing(UrlArchiveListItem::id, Comparator.nullsLast(Comparator.naturalOrder())))
-        .toList();
   }
 
   public void cleanupExpired() throws IOException {

@@ -1,57 +1,54 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
-import * as urlsApi from '../api/adminCollectedUrls';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 import type { CollectedUrlItem } from '../api/adminCollectedUrls';
-import { renderPage } from '../test/pageTestUtils';
+import type { MetadataStreamMeta } from '../api/metadataStream';
+import { installEventSourceMock, renderPage } from '../test/pageTestUtils';
 import { AdminCollectedUrlsPage } from './AdminCollectedUrlsPage';
+
+const meta: MetadataStreamMeta = {
+  enabled: true,
+  storageDir: '/media',
+  detail: null,
+};
 
 const videoItem: CollectedUrlItem = {
   id: '1', shortCode: 'abc', url: 'https://example.test/video', provider: 'YouTube',
   title: 'Example video', author: 'Author', description: null, duration: null,
-  publishedAt: null, viewCount: null, createdAt: null, expiresAt: null,
+  publishedAt: null, viewCount: null, createdAt: '2026-08-06T10:00:00Z', expiresAt: null,
   sourceProtocol: 'IRC', sourceNetwork: 'IRCNet', sourceChannelAlias: 'IRC-TEST',
   sourceChannelName: '#test', sourceSender: 'Petri',
 };
 
-function mockUrls(items: CollectedUrlItem[]) {
-  vi.spyOn(urlsApi, 'getCollectedUrls').mockResolvedValue({
-    enabled: true,
-    storageDir: '/media',
-    detail: null,
-    items,
-  });
+function complete(items: CollectedUrlItem[], cacheHit = false) {
+  return { receivedItems: items.length, cacheHit };
 }
 
-function paginatedUrls(page: number, pageSize = 100) {
-  return {
-    enabled: true,
-    storageDir: '/media',
-    detail: null,
-    items: [{ ...videoItem, id: `url-page-${page}`, title: `URL page ${page}` }],
-    page,
-    pageSize,
-    totalItems: 200,
-    accessibleItems: 250,
-    hasMore: page < 2,
-    providers: ['YouTube', 'Web'],
-  };
+async function openPage() {
+  const sources = installEventSourceMock();
+  renderPage(<AdminCollectedUrlsPage />);
+  await waitFor(() => expect(sources).toHaveLength(1));
+  return sources;
 }
 
 describe('AdminCollectedUrlsPage', () => {
-  it('renders collected URL metadata', async () => {
-    mockUrls([videoItem]);
+  it('renders streamed collected URL metadata', async () => {
+    const sources = await openPage();
+    act(() => {
+      sources[0].emit('meta', meta);
+      sources[0].emit('batch', [videoItem]);
+      sources[0].emit('complete', complete([videoItem]));
+    });
 
-    renderPage(<AdminCollectedUrlsPage />);
-
-    expect(await screen.findByText('Collected URLs')).toBeInTheDocument();
     expect((await screen.findAllByText('Example video')).length).toBeGreaterThan(0);
     expect((await screen.findAllByText('YouTube')).length).toBeGreaterThan(0);
+    expect(sources[0].url).toBe('/api/web/admin/collected-urls/stream');
   });
 
   it('stacks the filter fields into a mobile field row', async () => {
-    mockUrls([]);
+    const sources = installEventSourceMock();
     const { container } = renderPage(<AdminCollectedUrlsPage />);
+    await waitFor(() => expect(sources).toHaveLength(1));
+    act(() => sources[0].emit('complete', complete([])));
 
     await screen.findByText('Collected URLs');
     const fieldRow = container.querySelector('.field-row');
@@ -61,12 +58,16 @@ describe('AdminCollectedUrlsPage', () => {
   });
 
   it('renders a card variant that repeats every table column', async () => {
-    mockUrls([videoItem]);
-    const { container } = renderPage(<AdminCollectedUrlsPage />);
+    const sources = await openPage();
+    act(() => {
+      sources[0].emit('meta', meta);
+      sources[0].emit('batch', [videoItem]);
+      sources[0].emit('complete', complete([videoItem]));
+    });
 
     await screen.findAllByText('Example video');
-    const table = container.querySelector('.data-table');
-    const cards = container.querySelector('.data-cards');
+    const table = document.querySelector('.data-table');
+    const cards = document.querySelector('.data-cards');
     expect(table).toBeInTheDocument();
     expect(cards).toBeInTheDocument();
 
@@ -84,56 +85,74 @@ describe('AdminCollectedUrlsPage', () => {
     expect(within(card as HTMLElement).getByRole('button', { name: 'Copy original URL' })).toBeInTheDocument();
   });
 
-  it('keeps a readable empty state in the card variant', async () => {
-    mockUrls([]);
-    const { container } = renderPage(<AdminCollectedUrlsPage />);
+  it('keeps a readable empty state after the stream completes', async () => {
+    const sources = await openPage();
+    act(() => {
+      sources[0].emit('meta', meta);
+      sources[0].emit('complete', complete([]));
+    });
 
-    const cards = container.querySelector('.data-cards');
-    expect(within(cards as HTMLElement).getByText('No collected URLs found.')).toBeInTheDocument();
+    expect((await screen.findAllByText('No collected URLs found.')).length).toBeGreaterThan(0);
   });
 
-  it('uses server pagination and resets the page when the provider changes', async () => {
-    const user = userEvent.setup();
-    const getCollectedUrls = vi.spyOn(urlsApi, 'getCollectedUrls').mockImplementation(
-      async (params) => paginatedUrls(params?.page ?? 1, params?.pageSize),
-    );
+  it('shows batches before completion and paginates and filters locally', async () => {
+    const sources = await openPage();
+    const items = Array.from({ length: 101 }, (_, index) => ({
+      ...videoItem,
+      id: String(index + 1),
+      title: `URL ${index + 1}`,
+      url: `https://example.test/${index + 1}`,
+      provider: index % 2 === 0 ? 'YouTube' : 'Web',
+      createdAt: new Date(Date.UTC(2026, 7, 6, 10, 0, 100 - index)).toISOString(),
+    }));
 
-    renderPage(<AdminCollectedUrlsPage />);
-
-    expect(await screen.findAllByText('URL page 1')).not.toHaveLength(0);
-    expect(getCollectedUrls).toHaveBeenCalledWith({
-      page: 1,
-      pageSize: 100,
-      provider: 'all',
-      query: '',
+    act(() => {
+      sources[0].emit('meta', meta);
+      sources[0].emit('batch', items.slice(0, 100));
     });
-    expect(screen.getByText('200 matching')).toBeInTheDocument();
-    expect(screen.getByText('250 total')).toBeInTheDocument();
+    expect((await screen.findAllByText('URL 1')).length).toBeGreaterThan(0);
+    expect(screen.getByText(/100 items loaded/)).toBeInTheDocument();
+
+    act(() => {
+      sources[0].emit('batch', items.slice(100));
+      sources[0].emit('complete', complete(items));
+    });
+    expect(await screen.findByText('101 matching')).toBeInTheDocument();
+    expect(screen.getByText('101 total')).toBeInTheDocument();
 
     const next = screen.getByRole('button', { name: 'Next' });
     await waitFor(() => expect(next).toBeEnabled());
     fireEvent.click(next);
-    expect(await screen.findAllByText('URL page 2')).not.toHaveLength(0);
-    expect(screen.queryAllByText('URL page 1')).toHaveLength(0);
-    await waitFor(() => expect(getCollectedUrls).toHaveBeenLastCalledWith(
-      expect.objectContaining({ page: 2 }),
-    ));
-
-    await user.click(screen.getByRole('textbox', { name: 'Provider' }));
-    const youtubeOption = document.querySelector('[role="option"][value="YouTube"]');
-    expect(youtubeOption).not.toBeNull();
-    fireEvent.click(youtubeOption as Element);
-
-    await waitFor(() => expect(getCollectedUrls).toHaveBeenLastCalledWith(
-      expect.objectContaining({ page: 1, provider: 'YouTube' }),
-    ));
-    expect(await screen.findAllByText('URL page 1')).not.toHaveLength(0);
+    expect((await screen.findAllByText('URL 101')).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('URL 1')).toHaveLength(0);
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter' }), {
-      target: { value: 'video' },
+      target: { value: 'URL 101' },
     });
-    await waitFor(() => expect(getCollectedUrls).toHaveBeenLastCalledWith(
-      expect.objectContaining({ page: 1, provider: 'YouTube', query: 'video' }),
-    ));
+    expect(await screen.findByText('1 matching')).toBeInTheDocument();
+    expect((await screen.findAllByText('URL 101')).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('URL 1')).toHaveLength(0);
+  }, 20000);
+
+  it('opens a new stream when Refresh is clicked', async () => {
+    const sources = await openPage();
+    act(() => {
+      sources[0].emit('meta', meta);
+      sources[0].emit('batch', [videoItem]);
+      sources[0].emit('complete', complete([videoItem]));
+    });
+    await screen.findAllByText('Example video');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(sources).toHaveLength(2));
+    const refreshed = { ...videoItem, id: 'new', title: 'Fresh URL' };
+    act(() => {
+      sources[1].emit('meta', meta);
+      sources[1].emit('batch', [refreshed]);
+      sources[1].emit('complete', complete([refreshed]));
+    });
+
+    expect((await screen.findAllByText('Fresh URL')).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('Example video')).toHaveLength(0);
   });
 });

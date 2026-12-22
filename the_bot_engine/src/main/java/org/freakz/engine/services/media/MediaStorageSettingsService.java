@@ -6,13 +6,20 @@ import java.nio.file.Path;
 
 import org.freakz.common.model.engine.system.MediaStorageSettingsResponse;
 import org.freakz.common.model.engine.system.MediaStorageUpdateRequest;
+import org.freakz.common.model.media.MediaStorageChangedEvent;
 import org.freakz.common.model.users.User;
+import org.freakz.common.spring.rest.RestBotWebSystemClient;
 import org.freakz.engine.config.ConfigService;
 import org.freakz.engine.data.service.EnvValuesService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
 public class MediaStorageSettingsService {
+
+  private static final Logger log = LoggerFactory.getLogger(MediaStorageSettingsService.class);
 
   private static final String ENABLED_KEY = "media.storage.enabled";
   private static final String STORAGE_DIR_KEY = "media.storage.dir";
@@ -35,10 +42,20 @@ public class MediaStorageSettingsService {
 
   private final ConfigService configService;
   private final EnvValuesService envValuesService;
+  private final RestBotWebSystemClient botWebClient;
 
   public MediaStorageSettingsService(ConfigService configService, EnvValuesService envValuesService) {
+    this(configService, envValuesService, null);
+  }
+
+  @Autowired
+  public MediaStorageSettingsService(
+      ConfigService configService,
+      EnvValuesService envValuesService,
+      RestBotWebSystemClient botWebClient) {
     this.configService = configService;
     this.envValuesService = envValuesService;
+    this.botWebClient = botWebClient;
   }
 
   public MediaStorageSettingsResponse getSettings() {
@@ -71,7 +88,21 @@ public class MediaStorageSettingsService {
     envValuesService.setEnvValue(MAX_FILE_SIZE_MB_KEY, Integer.toString(maxFileSizeMb), user);
     envValuesService.setEnvValue(RETENTION_DAYS_KEY, Integer.toString(retentionDays), user);
 
-    return responseFor(enabled, storageDir, urlMetadataDir(), maxFileSizeMb, retentionDays);
+    MediaStorageSettingsResponse response = responseFor(enabled, storageDir, urlMetadataDir(), maxFileSizeMb, retentionDays);
+    notifyStorageChanged(response);
+    return response;
+  }
+
+  private void notifyStorageChanged(MediaStorageSettingsResponse response) {
+    if (botWebClient == null) {
+      return;
+    }
+    try {
+      botWebClient.publishMediaStorageChangedAsync(new MediaStorageChangedEvent(
+          response.storageDir(), response.urlMetadataDir(), response.urlMetadataMigration()));
+    } catch (RuntimeException e) {
+      log.debug("Unable to publish media storage settings change: {}", e.getMessage());
+    }
   }
 
   private MediaStorageSettingsResponse responseFor(

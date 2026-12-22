@@ -23,6 +23,18 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -231,6 +243,41 @@ class LiveMediaControllerTest {
     assertThat(response.page()).isNull();
     assertThat(response.totalItems()).isNull();
     assertThat(response.channels()).isNull();
+  }
+
+  @Test
+  void streamReturnsAnEventStreamResponse() {
+    JsonMapper mapper = JsonMapper.builder().findAndAddModules().build();
+    LiveMediaController controller = controller(mapper, settings(true));
+
+    ResponseEntity<SseEmitter> response = controller.stream(principal(BotPermission.ALL));
+
+    assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+    assertThat(response.getHeaders().getContentType().toString()).isEqualTo("text/event-stream");
+    assertThat(response.getHeaders().getFirst("X-Accel-Buffering")).isEqualTo("no");
+    assertThat(response.getHeaders().getFirst("Cache-Control")).contains("no-cache");
+    assertThat(response.getBody()).isNotNull();
+  }
+
+  @Test
+  void streamEmitsMetadataAndCompletionFrames() throws Exception {
+    JsonMapper mapper = JsonMapper.builder().findAndAddModules().build();
+    LiveMediaController controller = controller(mapper, settings(true));
+    MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+        .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
+        .build();
+
+    MvcResult result = mvc.perform(get("/api/web/live-media/stream"))
+        .andExpect(request().asyncStarted())
+        .andReturn();
+    for (int attempt = 0; attempt < 100 && result.getRequest().isAsyncStarted(); attempt++) {
+      Thread.sleep(10);
+    }
+
+    mvc.perform(asyncDispatch(result))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("event:meta")))
+        .andExpect(content().string(containsString("event:complete")));
   }
 
   private LiveMediaController controller(JsonMapper mapper, MediaStorageSettingsResponse settings) {

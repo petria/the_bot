@@ -1,12 +1,12 @@
 package org.freakz.web.controller;
 
-import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.Locale;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 import org.freakz.common.media.MediaStore;
@@ -14,15 +14,23 @@ import org.freakz.common.media.MediaStoreListItem;
 import org.freakz.common.model.engine.system.MediaStorageSettingsResponse;
 import org.freakz.common.spring.rest.RestEngineClient;
 import org.freakz.common.urlarchive.UrlArchiveListItem;
-import org.freakz.common.urlarchive.UrlArchiveStore;
 import org.freakz.web.channels.ChannelAccessService;
+import org.freakz.web.media.MediaMetadataService;
+import org.freakz.web.media.MediaMetadataStreamService;
+import org.freakz.web.media.MediaMetadataStreamService.MetadataStreamComplete;
+import org.freakz.web.media.MediaMetadataStreamService.MetadataStreamMeta;
 import org.freakz.web.security.BotUserPrincipal;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -31,16 +39,37 @@ import tools.jackson.databind.json.JsonMapper;
 public class LiveMediaController {
 
   private final RestEngineClient engineClient;
-  private final JsonMapper jsonMapper;
   private final ChannelAccessService accessService;
+  private final MediaMetadataService metadataService;
+  private final MediaMetadataStreamService streamService;
 
   public LiveMediaController(
       RestEngineClient engineClient,
       JsonMapper jsonMapper,
       ChannelAccessService accessService) {
+    this(engineClient, jsonMapper, accessService, new MediaMetadataService(jsonMapper),
+        new MediaMetadataStreamService());
+  }
+
+  public LiveMediaController(
+      RestEngineClient engineClient,
+      JsonMapper jsonMapper,
+      ChannelAccessService accessService,
+      MediaMetadataService metadataService) {
+    this(engineClient, jsonMapper, accessService, metadataService, new MediaMetadataStreamService());
+  }
+
+  @Autowired
+  public LiveMediaController(
+      RestEngineClient engineClient,
+      JsonMapper jsonMapper,
+      ChannelAccessService accessService,
+      MediaMetadataService metadataService,
+      MediaMetadataStreamService streamService) {
     this.engineClient = engineClient;
-    this.jsonMapper = jsonMapper;
     this.accessService = accessService;
+    this.metadataService = metadataService;
+    this.streamService = streamService;
   }
 
   @GetMapping
@@ -65,13 +94,12 @@ public class LiveMediaController {
         return LiveMediaResponse.from(settings, List.of(), "Media storage directory is not configured");
       }
 
-      Path storageDir = Path.of(settings.storageDir());
-      List<LiveMediaItem> mediaItems = new MediaStore(storageDir, jsonMapper).listActive().stream()
+      List<LiveMediaItem> mediaItems = metadataService.mediaSnapshot(settings).items().stream()
           .filter(item -> !"whatsapp-auth".equalsIgnoreCase(item.sourceProtocol()))
           .filter(item -> canView(principal, item.sourceProtocol(), item.sourceChannelAlias()))
           .map(LiveMediaItem::fromMedia)
           .toList();
-      List<LiveMediaItem> urlItems = urlArchiveStore(settings).listActive().stream()
+      List<LiveMediaItem> urlItems = metadataService.urlSnapshot(settings).items().stream()
           .filter(item -> canView(principal, item.sourceProtocol(), item.sourceChannelAlias()))
           .map(LiveMediaItem::fromUrl)
           .toList();
@@ -103,16 +131,78 @@ public class LiveMediaController {
     return getLiveMedia(principal, null, null, null, null, null);
   }
 
-  private UrlArchiveStore urlArchiveStore(MediaStorageSettingsResponse settings) {
-    Path storageDir = Path.of(settings.storageDir());
-    Path metadataDir = settings.urlMetadataDir() == null || settings.urlMetadataDir().isBlank()
-        ? storageDir.resolve("url-metadata")
-        : Path.of(settings.urlMetadataDir());
-    if (Boolean.TRUE.equals(settings.urlMetadataMigration())) {
-      return new UrlArchiveStore(
-          storageDir, metadataDir, storageDir.resolve("url-metadata"), jsonMapper, Clock.systemUTC());
+  @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+  public ResponseEntity<SseEmitter> stream(@AuthenticationPrincipal BotUserPrincipal principal) {
+    return streamResponse(streamService.start(emitter -> writeStream(principal, emitter)));
+  }
+
+  private void writeStream(BotUserPrincipal principal, SseEmitter emitter) throws Exception {
+    ResponseEntity<MediaStorageSettingsResponse> response = engineClient.getMediaStorageSettings();
+    MediaStorageSettingsResponse settings = response.getBody();
+    if (!response.getStatusCode().is2xxSuccessful() || settings == null) {
+      throw new IllegalStateException("Could not load media storage settings");
     }
-    return new UrlArchiveStore(storageDir, metadataDir, jsonMapper);
+    if (!Boolean.TRUE.equals(settings.enabled())) {
+      sendMeta(emitter, settings, "Media storage is disabled");
+      sendComplete(emitter, 0, false);
+      return;
+    }
+    if (settings.storageDir() == null || settings.storageDir().isBlank()) {
+      sendMeta(emitter, settings, "Media storage directory is not configured");
+      sendComplete(emitter, 0, false);
+      return;
+    }
+
+    sendMeta(emitter, settings, settings.detail());
+    AtomicInteger receivedItems = new AtomicInteger();
+    AtomicBoolean cacheHit = new AtomicBoolean(true);
+    MediaMetadataService.SnapshotResult<MediaStoreListItem> mediaResult = metadataService.streamMedia(
+        settings,
+        batch -> {
+          List<LiveMediaItem> items = batch.stream()
+              .filter(item -> !"whatsapp-auth".equalsIgnoreCase(item.sourceProtocol()))
+              .filter(item -> canView(principal, item.sourceProtocol(), item.sourceChannelAlias()))
+              .map(LiveMediaItem::fromMedia)
+              .toList();
+          if (!items.isEmpty()) {
+            receivedItems.addAndGet(items.size());
+            emitter.send(SseEmitter.event().name("batch").data(items));
+          }
+        });
+    cacheHit.set(cacheHit.get() && mediaResult.cacheHit());
+    MediaMetadataService.SnapshotResult<UrlArchiveListItem> urlResult = metadataService.streamUrls(
+        settings,
+        batch -> {
+          List<LiveMediaItem> items = batch.stream()
+              .filter(item -> canView(principal, item.sourceProtocol(), item.sourceChannelAlias()))
+              .map(LiveMediaItem::fromUrl)
+              .toList();
+          if (!items.isEmpty()) {
+            receivedItems.addAndGet(items.size());
+            emitter.send(SseEmitter.event().name("batch").data(items));
+          }
+        });
+    cacheHit.set(cacheHit.get() && urlResult.cacheHit());
+    sendComplete(emitter, receivedItems.get(), cacheHit.get());
+  }
+
+  private void sendMeta(SseEmitter emitter, MediaStorageSettingsResponse settings, String detail) throws Exception {
+    emitter.send(SseEmitter.event().name("meta").data(new MetadataStreamMeta(
+        Boolean.TRUE.equals(settings.enabled()), settings.storageDir(), settings.publicUrlPrefix(), detail)));
+  }
+
+  private void sendComplete(SseEmitter emitter, int receivedItems, boolean cacheHit) throws Exception {
+    emitter.send(SseEmitter.event().name("complete")
+        .data(new MetadataStreamComplete(receivedItems, cacheHit)));
+  }
+
+  private ResponseEntity<SseEmitter> streamResponse(SseEmitter emitter) {
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noCache())
+        .header(HttpHeaders.CONNECTION, "keep-alive")
+        .header("X-Accel-Buffering", "no")
+        .contentType(MediaType.TEXT_EVENT_STREAM)
+        .body(emitter);
   }
 
   private boolean matchesFilters(LiveMediaItem item, String channel, String type, String query) {

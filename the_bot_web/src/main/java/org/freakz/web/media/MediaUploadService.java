@@ -14,8 +14,10 @@ import org.freakz.common.media.MediaStoreCreated;
 import org.freakz.common.media.MediaStoreSource;
 import org.freakz.common.model.connectionmanager.SendCapturedMediaAnnouncementRequest;
 import org.freakz.common.model.engine.system.MediaStorageSettingsResponse;
+import org.freakz.common.model.media.MediaStorageChangedEvent;
 import org.freakz.common.spring.rest.RestEngineClient;
 import org.freakz.common.spring.rest.RestMessageSendClient;
+import org.freakz.common.spring.rest.RestBotWebSystemClient;
 import org.freakz.common.users.ChannelPermissionUtil;
 import org.freakz.web.livechannels.LiveChannelCatalogService.LiveChannelCatalogItem;
 import org.freakz.web.security.BotUserPrincipal;
@@ -36,16 +38,22 @@ public class MediaUploadService {
   private final RestEngineClient engineClient;
   private final RestMessageSendClient messageClient;
   private final JsonMapper mapper;
+  private final MediaMetadataService metadataService;
+  private final RestBotWebSystemClient botWebClient;
   private final long multipartLimit;
   private final Tika detector = new Tika();
 
   public MediaUploadService(RestEngineClient engineClient, RestMessageSendClient messageClient,
       @Qualifier("jsonMapper") JsonMapper mapper,
-      @Value("${spring.servlet.multipart.max-file-size:100MB}") String multipartLimit) {
+      @Value("${spring.servlet.multipart.max-file-size:100MB}") String multipartLimit,
+      MediaMetadataService metadataService,
+      RestBotWebSystemClient botWebClient) {
     this.engineClient = engineClient;
     this.messageClient = messageClient;
     this.mapper = mapper;
     this.multipartLimit = DataSize.parse(multipartLimit).toBytes();
+    this.metadataService = metadataService;
+    this.botWebClient = botWebClient;
   }
 
   public MediaStorageSettingsResponse activeSettings() {
@@ -110,6 +118,8 @@ public class MediaUploadService {
           new MediaStoreSource(channel == null ? "web" : ChannelPermissionUtil.connectionKey(channel.connectionType()),
               channel == null ? null : channel.network(), channel == null ? null : channel.echoToAlias(),
               channel == null ? null : channel.label(), principal.getUsername()));
+      metadataService.invalidate();
+      notifyStorageChanged(settings);
     } catch (IOException e) {
       throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The file could not be saved.", e);
     }
@@ -127,6 +137,15 @@ public class MediaUploadService {
       }
     }
     return new UploadResult(url, created.expiresAt(), announcement);
+  }
+
+  private void notifyStorageChanged(MediaStorageSettingsResponse settings) {
+    try {
+      botWebClient.publishMediaStorageChangedAsync(new MediaStorageChangedEvent(
+          settings.storageDir(), settings.urlMetadataDir(), settings.urlMetadataMigration()));
+    } catch (RuntimeException e) {
+      // The local cache has already been invalidated. A TTL remains as a fallback.
+    }
   }
 
   private String detectedMediaType(byte[] content, String declaredType) {

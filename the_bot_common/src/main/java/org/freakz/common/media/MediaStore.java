@@ -13,6 +13,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Base64;
@@ -20,6 +21,7 @@ import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.freakz.common.util.BatchConsumer;
 import tools.jackson.databind.json.JsonMapper;
 
 public class MediaStore {
@@ -197,20 +199,39 @@ public class MediaStore {
   }
 
   public List<MediaStoreListItem> listActive() throws IOException {
+    List<MediaStoreListItem> items = new ArrayList<>();
+    forEachActive(Integer.MAX_VALUE, batch -> items.addAll(batch));
+    items.sort(Comparator
+        .comparing(MediaStoreListItem::createdAt, Comparator.nullsLast(Comparator.reverseOrder()))
+        .thenComparing(MediaStoreListItem::id, Comparator.nullsLast(Comparator.naturalOrder())));
+    return List.copyOf(items);
+  }
+
+  public void forEachActive(int batchSize, BatchConsumer<MediaStoreListItem> consumer) throws IOException {
+    if (batchSize < 1) {
+      throw new IllegalArgumentException("Batch size must be greater than zero");
+    }
     if (!Files.isDirectory(metadataDir)) {
-      return List.of();
+      return;
     }
     List<Path> paths;
     try (var stream = Files.list(metadataDir)) {
       paths = stream.filter(path -> path.getFileName().toString().endsWith(".json")).toList();
     }
-    return paths.stream()
-        .map(this::readListItem)
-        .flatMap(Optional::stream)
-        .sorted(Comparator
-            .comparing(MediaStoreListItem::createdAt, Comparator.nullsLast(Comparator.reverseOrder()))
-            .thenComparing(MediaStoreListItem::id, Comparator.nullsLast(Comparator.naturalOrder())))
-        .toList();
+    List<MediaStoreListItem> batch = new ArrayList<>();
+    for (Path path : paths) {
+      Optional<MediaStoreListItem> item = readListItem(path);
+      if (item.isPresent()) {
+        batch.add(item.get());
+        if (batch.size() >= batchSize) {
+          consumer.accept(List.copyOf(batch));
+          batch.clear();
+        }
+      }
+    }
+    if (!batch.isEmpty()) {
+      consumer.accept(List.copyOf(batch));
+    }
   }
 
   private Optional<MediaStoreListItem> readListItem(Path path) {

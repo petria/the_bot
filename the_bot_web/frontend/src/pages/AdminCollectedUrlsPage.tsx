@@ -14,12 +14,13 @@ import {
   Title,
   Tooltip,
 } from '@mantine/core';
-import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { AlertCircle, Copy, ExternalLink, Link2, Search } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, Copy, ExternalLink, Link2, RefreshCw, Search } from 'lucide-react';
 import { ApiError } from '../api/client';
-import { getCollectedUrls, type CollectedUrlItem } from '../api/adminCollectedUrls';
+import { getCollectedUrlsStreamUrl, type CollectedUrlItem } from '../api/adminCollectedUrls';
+import type { MetadataStreamMeta } from '../api/metadataStream';
 import { DEFAULT_PAGE_SIZE } from '../api/pagination';
+import { useMetadataStream } from '../hooks/useMetadataStream';
 import { PaginationControls } from './PaginationControls';
 
 export function AdminCollectedUrlsPage() {
@@ -27,25 +28,24 @@ export function AdminCollectedUrlsPage() {
   const [textFilter, setTextFilter] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
-  const urlsQuery = useQuery({
-    queryKey: ['admin-collected-urls', page, providerFilter, textFilter],
-    queryFn: () => getCollectedUrls({
-      page,
-      pageSize: DEFAULT_PAGE_SIZE,
-      provider: providerFilter ?? undefined,
-      query: textFilter,
-    }),
-    refetchInterval: 30000,
-  });
-
-  const items = urlsQuery.data?.items ?? [];
+  const urlsStream = useMetadataStream<CollectedUrlItem, MetadataStreamMeta>(getCollectedUrlsStreamUrl());
+  const items = useMemo(() => dedupeCollectedUrls(urlsStream.items), [urlsStream.items]);
+  const filteredItems = useMemo(() => items.filter((item) => matchesFilters(
+    item, providerFilter, textFilter,
+  )), [items, providerFilter, textFilter]);
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / DEFAULT_PAGE_SIZE));
+  useEffect(() => {
+    if (page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [page, totalPages]);
+  const visibleItems = filteredItems.slice((page - 1) * DEFAULT_PAGE_SIZE, page * DEFAULT_PAGE_SIZE);
   const providers = useMemo(() => {
-    const values = urlsQuery.data?.providers ?? Array.from(
+    const values = Array.from(
       new Set(items.map((item) => item.provider || 'Web')),
     ).sort();
     return [{ label: 'All providers', value: 'all' }, ...values.map((value) => ({ label: value, value }))];
-  }, [items, urlsQuery.data?.providers]);
-  const visibleItems = items;
+  }, [items]);
 
   return (
     <Stack gap="md">
@@ -54,21 +54,31 @@ export function AdminCollectedUrlsPage() {
           <Title order={2}>Collected URLs</Title>
           <Text c="dimmed">Browse URLs captured from connected chat channels.</Text>
         </div>
-        <Button variant="light" onClick={() => urlsQuery.refetch()} loading={urlsQuery.isFetching}>
+        <Button
+          variant="light"
+          leftSection={<RefreshCw size={16} />}
+          onClick={urlsStream.refresh}
+          loading={urlsStream.loading}
+        >
           Refresh
         </Button>
       </Group>
 
-      {urlsQuery.isLoading ? <Loader /> : null}
-      {urlsQuery.isError ? <CollectedUrlsError error={urlsQuery.error} /> : null}
-      {urlsQuery.data && !urlsQuery.data.enabled ? (
+      {urlsStream.loading ? (
+        <Group gap="xs">
+          <Loader size="sm" />
+          <Text size="sm" c="dimmed">Loading metadata… {items.length.toLocaleString('fi-FI')} items loaded</Text>
+        </Group>
+      ) : null}
+      {urlsStream.error ? <CollectedUrlsError error={urlsStream.error} /> : null}
+      {urlsStream.meta && !urlsStream.meta.enabled ? (
         <Alert color="yellow" variant="light" icon={<AlertCircle size={18} />}>
           Media storage is disabled.
         </Alert>
       ) : null}
-      {urlsQuery.data?.detail ? (
-        <Alert color={urlsQuery.data.enabled ? 'yellow' : 'red'} variant="light" icon={<AlertCircle size={18} />}>
-          {urlsQuery.data.detail}
+      {urlsStream.meta?.detail ? (
+        <Alert color={urlsStream.meta.enabled ? 'yellow' : 'red'} variant="light" icon={<AlertCircle size={18} />}>
+          {urlsStream.meta.detail}
         </Alert>
       ) : null}
 
@@ -98,16 +108,16 @@ export function AdminCollectedUrlsPage() {
           </Group>
 
           <Group gap="xs">
-            <Badge variant="light">{(urlsQuery.data?.totalItems ?? visibleItems.length).toLocaleString('fi-FI')} matching</Badge>
-            <Badge variant="light" color="gray">{(urlsQuery.data?.accessibleItems ?? items.length).toLocaleString('fi-FI')} total</Badge>
-            {urlsQuery.data?.storageDir ? <Text size="sm" c="dimmed">{urlsQuery.data.storageDir}</Text> : null}
+            <Badge variant="light">{filteredItems.length.toLocaleString('fi-FI')} matching</Badge>
+            <Badge variant="light" color="gray">{items.length.toLocaleString('fi-FI')} total</Badge>
+            {urlsStream.meta?.storageDir ? <Text size="sm" c="dimmed">{urlsStream.meta.storageDir}</Text> : null}
           </Group>
           <PaginationControls
             page={page}
             pageSize={DEFAULT_PAGE_SIZE}
-            totalItems={urlsQuery.data?.totalItems}
-            hasMore={urlsQuery.data?.hasMore}
-            loading={urlsQuery.isFetching}
+            totalItems={filteredItems.length}
+            hasMore={page < totalPages}
+            loading={urlsStream.loading && items.length === 0}
             onPageChange={setPage}
           />
 
@@ -128,7 +138,7 @@ export function AdminCollectedUrlsPage() {
                 {visibleItems.length === 0 ? (
                   <Table.Tr>
                     <Table.Td colSpan={7}>
-                      <Text c="dimmed">No collected URLs found.</Text>
+                      <Text c="dimmed">{urlsStream.loading ? 'Loading collected URLs…' : 'No collected URLs found.'}</Text>
                     </Table.Td>
                   </Table.Tr>
                 ) : visibleItems.map((item) => (
@@ -156,6 +166,7 @@ export function AdminCollectedUrlsPage() {
             items={visibleItems}
             copiedId={copiedId}
             onCopy={copyUrl}
+            loading={urlsStream.loading && items.length === 0}
           />
         </Stack>
       </Card>
@@ -206,16 +217,18 @@ function CollectedUrlCards({
   items,
   copiedId,
   onCopy,
+  loading,
 }: {
   items: CollectedUrlItem[];
   copiedId: string | null;
   onCopy: (item: CollectedUrlItem) => void;
+  loading: boolean;
 }) {
   if (items.length === 0) {
     return (
       <Stack gap="sm" className="data-cards">
         <Card withBorder radius="sm">
-          <Text c="dimmed">No collected URLs found.</Text>
+          <Text c="dimmed">{loading ? 'Loading collected URLs…' : 'No collected URLs found.'}</Text>
         </Card>
       </Stack>
     );
@@ -299,6 +312,54 @@ function InfoLine({ label, value }: { label: string; value: string }) {
       <Text size="sm" ta="right" className="info-value">{value || '-'}</Text>
     </Group>
   );
+}
+
+function dedupeCollectedUrls(items: CollectedUrlItem[]): CollectedUrlItem[] {
+  const byId = new Map<string, CollectedUrlItem>();
+  items.forEach((item) => byId.set(item.id, item));
+  return Array.from(byId.values()).sort((left, right) => {
+    const dateOrder = compareCreatedAt(left.createdAt, right.createdAt);
+    if (dateOrder !== 0) {
+      return dateOrder;
+    }
+    return left.id.localeCompare(right.id);
+  });
+}
+
+function matchesFilters(item: CollectedUrlItem, provider: string | null, query: string): boolean {
+  const itemProvider = item.provider || 'Web';
+  if (provider && provider !== 'all' && provider !== itemProvider) {
+    return false;
+  }
+  const normalizedQuery = query.trim().toLowerCase();
+  if (!normalizedQuery) {
+    return true;
+  }
+  return [
+    item.url,
+    item.title,
+    item.description,
+    item.author,
+    item.sourceSender,
+    item.sourceChannelAlias,
+    item.sourceChannelName,
+    item.sourceNetwork,
+    item.sourceProtocol,
+    item.provider,
+  ].some((value) => value?.toLowerCase().includes(normalizedQuery));
+}
+
+function compareCreatedAt(left: string | null, right: string | null): number {
+  if (left === right) {
+    return 0;
+  }
+  if (!left) {
+    return 1;
+  }
+  if (!right) {
+    return -1;
+  }
+  return left < right ? 1 : -1;
 }
 
 function CollectedUrlsError({ error }: { error: Error }) {

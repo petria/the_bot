@@ -14,9 +14,12 @@ import org.freakz.common.model.botconfig.Channel;
 import org.freakz.common.model.feed.Message;
 import org.freakz.common.model.feed.MessageSource;
 import org.freakz.common.model.engine.system.MediaStorageSettingsResponse;
+import org.freakz.common.model.media.MediaStorageChangedEvent;
 import org.freakz.common.spring.rest.RestEngineClient;
+import org.freakz.common.spring.rest.RestBotWebSystemClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -28,13 +31,23 @@ public class MediaCaptureService {
 
   private final RestEngineClient engineClient;
   private final JsonMapper jsonMapper;
+  private final RestBotWebSystemClient botWebClient;
 
   private volatile MediaStorageSettingsResponse cachedSettings;
   private volatile long cachedSettingsAt;
 
   public MediaCaptureService(RestEngineClient engineClient, JsonMapper jsonMapper) {
+    this(engineClient, jsonMapper, null);
+  }
+
+  @Autowired
+  public MediaCaptureService(
+      RestEngineClient engineClient,
+      JsonMapper jsonMapper,
+      RestBotWebSystemClient botWebClient) {
     this.engineClient = engineClient;
     this.jsonMapper = jsonMapper;
+    this.botWebClient = botWebClient;
   }
 
   public void captureAndSend(
@@ -138,6 +151,7 @@ public class MediaCaptureService {
               sourceChannel.getEchoToAlias(),
               sourceChannel.getName(),
               sender));
+      notifyStorageChanged(settings);
       String publicUrl = created.publicUrl(settings.publicUrlPrefix());
       String mediaType = MediaStore.mediaTypeLabel(effectiveContentType);
       if (replyToSource) {
@@ -171,6 +185,18 @@ public class MediaCaptureService {
     } catch (Exception e) {
       log.warn("Media capture failed for sourceAlias={} errorType={}", sourceChannel.getEchoToAlias(), e.getClass().getSimpleName());
       log.debug("Media capture failure", e);
+    }
+  }
+
+  private void notifyStorageChanged(MediaStorageSettingsResponse settings) {
+    if (botWebClient == null) {
+      return;
+    }
+    try {
+      botWebClient.publishMediaStorageChangedAsync(new MediaStorageChangedEvent(
+          settings.storageDir(), settings.urlMetadataDir(), settings.urlMetadataMigration()));
+    } catch (RuntimeException e) {
+      log.debug("Unable to publish media storage change: {}", e.getMessage());
     }
   }
 
