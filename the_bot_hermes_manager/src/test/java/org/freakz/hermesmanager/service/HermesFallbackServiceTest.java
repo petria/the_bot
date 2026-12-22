@@ -387,6 +387,31 @@ class HermesFallbackServiceTest {
   }
 
   @Test
+  void discoveryAllowsEveryConfiguredBackendOrigin() {
+    LocalLlmClient client = localClient();
+    HermesFallbackService service = service(
+        healthyRestTemplate(),
+        mock(HermesGatewayService.class),
+        client,
+        propertiesWithAllowedOrigins(List.of(
+            "http://192.168.0.60:8081",
+            "http://192.168.0.55:8081")));
+
+    assertThat(service.getModels(new HermesModelDiscoveryRequest(
+        "llamacpp", "http://192.168.0.60:8081/v1", "explicit-test-key", null)).models()).isNotEmpty();
+    assertThat(service.getModels(new HermesModelDiscoveryRequest(
+        "llamacpp", "http://192.168.0.55:8081/v1/", "explicit-test-key", null)).models()).isNotEmpty();
+    assertThatThrownBy(() -> service.getModels(new HermesModelDiscoveryRequest(
+        "llamacpp", "http://unlisted.invalid:8081/v1", "explicit-test-key", null)))
+        .hasMessage("Backend origin is not allowed on this instance");
+
+    verify(client).discover(
+        "llamacpp", URI.create("http://192.168.0.60:8081/v1"), "explicit-test-key");
+    verify(client).discover(
+        "llamacpp", URI.create("http://192.168.0.55:8081/v1"), "explicit-test-key");
+  }
+
+  @Test
   void routesSyncDedicatedGatewayProfilesWhenConfigured() throws Exception {
     createProfiles("chat", "ai-command");
     Path sessionFile = tempDir.resolve("profiles/ai-command/sessions/stale-session.json");
@@ -609,6 +634,20 @@ class HermesFallbackServiceTest {
         "token",
         "",
         null, List.of("http://llama.local:8081", "http://192.168.0.111:11434"));
+  }
+
+  private HermesManagerProperties propertiesWithAllowedOrigins(List<String> allowedOrigins) {
+    return new HermesManagerProperties(
+        tempDir,
+        "127.0.0.1",
+        List.of("chat", "ai-command"),
+        "chat:8643,ai-command:8645",
+        "http://ollama.local:11434/v1",
+        "qwen3.5:27b",
+        "token",
+        "",
+        null,
+        allowedOrigins);
   }
 
   private HermesManagerProperties propertiesWithKey() {
