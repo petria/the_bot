@@ -147,6 +147,8 @@ const mediaStorage = {
   directoryExists: true,
   writable: true,
   detail: null,
+  urlMetadataDir: '/runtime/url-metadata',
+  urlMetadataMigration: false,
 };
 
 const mediaContent = {
@@ -729,6 +731,66 @@ function generatedPageFixture(pathname) {
   return generatedPage;
 }
 
+function paginatedFixture(fixture, url, filterName, extraMatch = () => true) {
+  if (!url.searchParams.has('page') && !url.searchParams.has('pageSize')) {
+    return fixture;
+  }
+
+  const page = Math.max(1, Number(url.searchParams.get('page') ?? 1) || 1);
+  const pageSize = Math.min(200, Math.max(1, Number(url.searchParams.get('pageSize') ?? 100) || 100));
+  const filterValue = url.searchParams.get(filterName) ?? 'all';
+  const query = (url.searchParams.get('query') ?? '').trim().toLowerCase();
+  const filteredItems = fixture.items.filter((item) => {
+    if (filterValue !== 'all') {
+      const value = filterName === 'provider' ? item.provider || 'Web' : item.sourceChannelAlias;
+      if (value !== filterValue) {
+        return false;
+      }
+    }
+    if (!extraMatch(item)) {
+      return false;
+    }
+    if (!query) {
+      return true;
+    }
+    return Object.values(item)
+      .filter((value) => typeof value === 'string')
+      .some((value) => value.toLowerCase().includes(query));
+  });
+  const from = (page - 1) * pageSize;
+  const result = {
+    ...fixture,
+    items: filteredItems.slice(from, from + pageSize),
+    page,
+    pageSize,
+    totalItems: filteredItems.length,
+    accessibleItems: fixture.items.length,
+    hasMore: from + pageSize < filteredItems.length,
+  };
+
+  if (filterName === 'provider') {
+    result.providers = [...new Set(fixture.items.map((item) => item.provider || 'Web'))].sort();
+  } else {
+    result.channels = [...new Set(fixture.items
+      .map((item) => item.sourceChannelAlias)
+      .filter(Boolean))].sort();
+  }
+  return result;
+}
+
+function liveMediaFixture(url) {
+  return paginatedFixture(liveMedia, url, 'channel', (item) => {
+    const type = url.searchParams.get('type');
+    if (!type || type === 'all') {
+      return true;
+    }
+    if (type === 'media' || type === 'url') {
+      return item.type === type;
+    }
+    return item.mediaType === type;
+  });
+}
+
 function handle(request, response) {
   const url = new URL(request.url, `http://${request.headers.host ?? 'localhost'}`);
   const pathname = url.pathname;
@@ -756,8 +818,13 @@ function handle(request, response) {
     return;
   }
 
-  const fixture = jsonFixtures.get(pathname) ?? generatedPageFixture(pathname);
+  let fixture = jsonFixtures.get(pathname) ?? generatedPageFixture(pathname);
   if (fixture) {
+    if (pathname === '/api/web/live-media') {
+      fixture = liveMediaFixture(url);
+    } else if (pathname === '/api/web/admin/collected-urls') {
+      fixture = paginatedFixture(collectedUrls, url, 'provider');
+    }
     sendJson(response, 200, fixture);
     return;
   }

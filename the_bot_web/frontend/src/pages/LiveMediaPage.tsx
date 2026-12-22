@@ -19,6 +19,8 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, Copy, ExternalLink, FileAudio, FileText, FileVideo, Image as ImageIcon, Link2, RefreshCw, Search } from 'lucide-react';
 import { ApiError } from '../api/client';
 import { getLiveMedia, type LiveMediaItem } from '../api/liveMedia';
+import { DEFAULT_PAGE_SIZE } from '../api/pagination';
+import { PaginationControls } from './PaginationControls';
 
 type TypeFilter = 'all' | 'media' | 'url' | 'image' | 'video' | 'audio' | 'document';
 
@@ -29,53 +31,27 @@ export function LiveMediaPage() {
   const [channelFilter, setChannelFilter] = useState<string | null>('all');
   const [textFilter, setTextFilter] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
   const mediaQuery = useQuery({
-    queryKey: ['live-media'],
-    queryFn: getLiveMedia,
+    queryKey: ['live-media', page, typeFilter, channelFilter, textFilter],
+    queryFn: () => getLiveMedia({
+      page,
+      pageSize: DEFAULT_PAGE_SIZE,
+      channel: channelFilter ?? undefined,
+      type: typeFilter,
+      query: textFilter,
+    }),
     refetchInterval: 30000,
   });
 
   const items = mediaQuery.data?.items ?? [];
   const channelOptions = useMemo(() => {
-    const channels = Array.from(new Set(items.map((item) => item.sourceChannelAlias).filter(Boolean) as string[])).sort();
+    const channels = mediaQuery.data?.channels ?? Array.from(
+      new Set(items.map((item) => item.sourceChannelAlias).filter(Boolean) as string[]),
+    ).sort();
     return [{ label: 'All channels', value: 'all' }, ...channels.map((value) => ({ label: value, value }))];
-  }, [items]);
-  const visibleItems = useMemo(() => {
-    const query = textFilter.trim().toLowerCase();
-    return items.filter((item) => {
-      if (typeFilter === 'media' && item.type !== 'media') {
-        return false;
-      }
-      if (typeFilter === 'url' && item.type !== 'url') {
-        return false;
-      }
-      if ((typeFilter === 'image' || typeFilter === 'video' || typeFilter === 'audio' || typeFilter === 'document') && item.mediaType !== typeFilter) {
-        return false;
-      }
-      if (channelFilter && channelFilter !== 'all' && item.sourceChannelAlias !== channelFilter) {
-        return false;
-      }
-      if (!query) {
-        return true;
-      }
-      return [
-        item.originalFileName,
-        item.contentType,
-        item.url,
-        item.title,
-        item.description,
-        item.author,
-        item.provider,
-        item.sourceSender,
-        item.sourceChannelAlias,
-        item.sourceChannelName,
-        item.sourceNetwork,
-        item.sourceProtocol,
-      ]
-          .filter(Boolean)
-          .some((value) => value?.toLowerCase().includes(query));
-    });
-  }, [channelFilter, items, textFilter, typeFilter]);
+  }, [items, mediaQuery.data?.channels]);
+  const visibleItems = items;
 
   return (
     <Stack gap="md">
@@ -115,7 +91,10 @@ export function LiveMediaPage() {
               placeholder="Title, file, URL, sender, channel"
               leftSection={<Search size={16} />}
               value={textFilter}
-              onChange={(event) => setTextFilter(event.currentTarget.value)}
+              onChange={(event) => {
+                setTextFilter(event.currentTarget.value);
+                setPage(1);
+              }}
             />
             <Select
               label="Type"
@@ -129,22 +108,36 @@ export function LiveMediaPage() {
                 { label: 'Audio', value: 'audio' },
                 { label: 'Documents', value: 'document' },
               ]}
-              onChange={(value) => setTypeFilter((value ?? 'all') as TypeFilter)}
+              onChange={(value) => {
+                setTypeFilter((value ?? 'all') as TypeFilter);
+                setPage(1);
+              }}
               allowDeselect={false}
             />
             <Select
               label="Channel"
               value={channelFilter}
               data={channelOptions}
-              onChange={setChannelFilter}
+              onChange={(value) => {
+                setChannelFilter(value);
+                setPage(1);
+              }}
               allowDeselect={false}
             />
           </Group>
 
           <Group gap="xs">
-            <Badge variant="light">{visibleItems.length.toLocaleString('fi-FI')} shown</Badge>
-            <Badge variant="light" color="gray">{items.length.toLocaleString('fi-FI')} accessible</Badge>
+            <Badge variant="light">{(mediaQuery.data?.totalItems ?? visibleItems.length).toLocaleString('fi-FI')} matching</Badge>
+            <Badge variant="light" color="gray">{(mediaQuery.data?.accessibleItems ?? items.length).toLocaleString('fi-FI')} accessible</Badge>
           </Group>
+          <PaginationControls
+            page={page}
+            pageSize={DEFAULT_PAGE_SIZE}
+            totalItems={mediaQuery.data?.totalItems}
+            hasMore={mediaQuery.data?.hasMore}
+            loading={mediaQuery.isFetching}
+            onPageChange={setPage}
+          />
 
           <Table.ScrollContainer minWidth={1080} className="data-table">
             <Table striped highlightOnHover>

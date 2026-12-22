@@ -171,6 +171,68 @@ class LiveMediaControllerTest {
     assertThat(response.detail()).contains("engine unavailable");
   }
 
+  @Test
+  void paginatesAfterPermissionAndFilterChecks() throws Exception {
+    JsonMapper mapper = JsonMapper.builder().findAndAddModules().build();
+    for (int index = 0; index < 3; index++) {
+      new UrlArchiveStore(tempDir, mapper).create(
+          "https://example.com/visible-" + index,
+          "Web",
+          "Visible " + index,
+          null,
+          null,
+          null,
+          null,
+          null,
+          Duration.ofDays(1),
+          new UrlArchiveSource("irc", "IRCNet", "IRC-VISIBLE", "#visible", "petria"));
+    }
+    new UrlArchiveStore(tempDir, mapper).create(
+        "https://example.com/hidden",
+        "Web",
+        "Hidden",
+        null,
+        null,
+        null,
+        null,
+        null,
+        Duration.ofDays(1),
+        new UrlArchiveSource("irc", "IRCNet", "IRC-HIDDEN", "#hidden", "petria"));
+
+    LiveMediaController.LiveMediaResponse response = controller(mapper, settings(true)).getLiveMedia(
+        principal(BotPermission.WEB_USER, "channels.view.irc.irc-visible"), 1, 1, null, "url", null);
+
+    assertThat(response.items()).hasSize(1);
+    assertThat(response.totalItems()).isEqualTo(3);
+    assertThat(response.accessibleItems()).isEqualTo(3);
+    assertThat(response.hasMore()).isTrue();
+    assertThat(response.channels()).containsExactly("IRC-VISIBLE");
+  }
+
+  @Test
+  void legacyRequestReturnsFullListWithoutPaginationMetadata() throws Exception {
+    JsonMapper mapper = JsonMapper.builder().findAndAddModules().build();
+    new UrlArchiveStore(tempDir, mapper).create(
+        "https://example.com/visible",
+        "Web",
+        "Visible",
+        null,
+        null,
+        null,
+        null,
+        null,
+        Duration.ofDays(1),
+        new UrlArchiveSource("irc", "IRCNet", "IRC-VISIBLE", "#visible", "petria"));
+
+    LiveMediaController.LiveMediaResponse response = controller(mapper, settings(true)).getLiveMedia(
+        principal(BotPermission.ALL));
+
+    assertThat(response.items()).hasSize(1);
+    assertThat(response.page()).isNull();
+    assertThat(response.totalItems()).isNull();
+    assertThat(response.channels()).isNull();
+  }
+
   private LiveMediaController controller(JsonMapper mapper, MediaStorageSettingsResponse settings) {
     RestEngineClient engineClient = mock(RestEngineClient.class);
     when(engineClient.getMediaStorageSettings()).thenReturn(ResponseEntity.ok(settings));

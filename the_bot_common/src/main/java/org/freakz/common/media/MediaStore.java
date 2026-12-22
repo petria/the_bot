@@ -197,20 +197,20 @@ public class MediaStore {
   }
 
   public List<MediaStoreListItem> listActive() throws IOException {
-    cleanupExpired();
     if (!Files.isDirectory(metadataDir)) {
       return List.of();
     }
-    try (var paths = Files.list(metadataDir)) {
-      return paths
-          .filter(path -> path.getFileName().toString().endsWith(".json"))
-          .map(this::readListItem)
-          .flatMap(Optional::stream)
-          .sorted(Comparator
-              .comparing(MediaStoreListItem::createdAt, Comparator.nullsLast(Comparator.reverseOrder()))
-              .thenComparing(MediaStoreListItem::id, Comparator.nullsLast(Comparator.naturalOrder())))
-          .toList();
+    List<Path> paths;
+    try (var stream = Files.list(metadataDir)) {
+      paths = stream.filter(path -> path.getFileName().toString().endsWith(".json")).toList();
     }
+    return paths.stream()
+        .map(this::readListItem)
+        .flatMap(Optional::stream)
+        .sorted(Comparator
+            .comparing(MediaStoreListItem::createdAt, Comparator.nullsLast(Comparator.reverseOrder()))
+            .thenComparing(MediaStoreListItem::id, Comparator.nullsLast(Comparator.naturalOrder())))
+        .toList();
   }
 
   private Optional<MediaStoreListItem> readListItem(Path path) {

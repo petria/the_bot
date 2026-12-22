@@ -76,6 +76,68 @@ class AdminCollectedUrlsControllerTest {
     assertThat(response.detail()).contains("engine unavailable");
   }
 
+  @Test
+  void paginatesAndFiltersCollectedUrls() throws Exception {
+    JsonMapper mapper = JsonMapper.builder().findAndAddModules().build();
+    for (int index = 0; index < 3; index++) {
+      new UrlArchiveStore(tempDir, mapper).create(
+          "https://example.com/video-" + index,
+          "YouTube",
+          "Video " + index,
+          null,
+          null,
+          null,
+          null,
+          null,
+          Duration.ofDays(1),
+          null);
+    }
+    new UrlArchiveStore(tempDir, mapper).create(
+        "https://example.com/article",
+        "Web",
+        "Article",
+        null,
+        null,
+        null,
+        null,
+        null,
+        Duration.ofDays(1),
+        null);
+
+    AdminCollectedUrlsController.CollectedUrlsResponse response = controller(mapper, settings(true))
+        .getCollectedUrls(1, 1, "YouTube", null);
+
+    assertThat(response.items()).hasSize(1);
+    assertThat(response.totalItems()).isEqualTo(3);
+    assertThat(response.accessibleItems()).isEqualTo(4);
+    assertThat(response.hasMore()).isTrue();
+    assertThat(response.providers()).containsExactlyInAnyOrder("Web", "YouTube");
+  }
+
+  @Test
+  void legacyRequestReturnsFullListWithoutPaginationMetadata() throws Exception {
+    JsonMapper mapper = JsonMapper.builder().findAndAddModules().build();
+    new UrlArchiveStore(tempDir, mapper).create(
+        "https://example.com",
+        "Web",
+        "Example",
+        null,
+        null,
+        null,
+        null,
+        null,
+        Duration.ofDays(1),
+        null);
+
+    AdminCollectedUrlsController.CollectedUrlsResponse response = controller(mapper, settings(true))
+        .getCollectedUrls();
+
+    assertThat(response.items()).hasSize(1);
+    assertThat(response.page()).isNull();
+    assertThat(response.totalItems()).isNull();
+    assertThat(response.providers()).isNull();
+  }
+
   private AdminCollectedUrlsController controller(JsonMapper mapper, MediaStorageSettingsResponse settings) {
     RestEngineClient engineClient = mock(RestEngineClient.class);
     when(engineClient.getMediaStorageSettings()).thenReturn(ResponseEntity.ok(settings));

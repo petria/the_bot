@@ -16,15 +16,20 @@ public class MediaStorageSettingsService {
 
   private static final String ENABLED_KEY = "media.storage.enabled";
   private static final String STORAGE_DIR_KEY = "media.storage.dir";
+  private static final String URL_METADATA_DIR_KEY = "media.storage.url-metadata-dir";
+  private static final String URL_METADATA_MIGRATION_KEY = "media.storage.url-metadata-migration";
   private static final String MAX_FILE_SIZE_MB_KEY = "media.storage.max-file-size-mb";
   private static final String RETENTION_DAYS_KEY = "media.storage.retention-days";
 
   private static final String ENABLED_ENV = "THE_BOT_MEDIA_STORAGE_ENABLED";
   private static final String STORAGE_DIR_ENV = "THE_BOT_MEDIA_STORAGE_DIR";
+  private static final String URL_METADATA_DIR_ENV = "THE_BOT_URL_METADATA_DIR";
+  private static final String URL_METADATA_MIGRATION_ENV = "THE_BOT_URL_METADATA_MIGRATION";
   private static final String MAX_FILE_SIZE_MB_ENV = "THE_BOT_MEDIA_STORAGE_MAX_FILE_SIZE_MB";
   private static final String RETENTION_DAYS_ENV = "THE_BOT_MEDIA_STORAGE_RETENTION_DAYS";
 
   private static final String DEFAULT_STORAGE_DIR = "/runtime/media";
+  private static final String DEFAULT_URL_METADATA_DIR = "/runtime/url-metadata";
   private static final int DEFAULT_MAX_FILE_SIZE_MB = 25;
   private static final int DEFAULT_RETENTION_DAYS = 30;
 
@@ -40,6 +45,7 @@ public class MediaStorageSettingsService {
     return responseFor(
         configService.getConfigBooleanValue(ENABLED_KEY, ENABLED_ENV, true),
         storageDir(),
+        urlMetadataDir(),
         configService.getConfigIntValue(MAX_FILE_SIZE_MB_KEY, MAX_FILE_SIZE_MB_ENV, DEFAULT_MAX_FILE_SIZE_MB),
         configService.getConfigIntValue(RETENTION_DAYS_KEY, RETENTION_DAYS_ENV, DEFAULT_RETENTION_DAYS));
   }
@@ -56,6 +62,8 @@ public class MediaStorageSettingsService {
 
     ensureSupportedStorageDir(storageDir);
     ensureDirectory(storageDir);
+    ensureSupportedRuntimeDir(urlMetadataDir(), "URL metadata directory");
+    ensureDirectory(urlMetadataDir());
 
     User user = User.builder().username("bot-web").name("bot-web").build();
     envValuesService.setEnvValue(ENABLED_KEY, Boolean.toString(enabled), user);
@@ -63,12 +71,13 @@ public class MediaStorageSettingsService {
     envValuesService.setEnvValue(MAX_FILE_SIZE_MB_KEY, Integer.toString(maxFileSizeMb), user);
     envValuesService.setEnvValue(RETENTION_DAYS_KEY, Integer.toString(retentionDays), user);
 
-    return responseFor(enabled, storageDir, maxFileSizeMb, retentionDays);
+    return responseFor(enabled, storageDir, urlMetadataDir(), maxFileSizeMb, retentionDays);
   }
 
   private MediaStorageSettingsResponse responseFor(
       boolean enabled,
       String storageDir,
+      String urlMetadataDir,
       int maxFileSizeMb,
       int retentionDays) {
     String detail = null;
@@ -76,6 +85,7 @@ public class MediaStorageSettingsService {
     boolean writable = false;
     try {
       ensureSupportedStorageDir(storageDir);
+      ensureSupportedRuntimeDir(urlMetadataDir, "URL metadata directory");
       Path path = Path.of(storageDir);
       exists = Files.exists(path);
       writable = exists && Files.isDirectory(path) && Files.isWritable(path);
@@ -85,6 +95,9 @@ public class MediaStorageSettingsService {
         detail = "Path exists but is not a directory";
       } else if (!writable) {
         detail = "Directory is not writable by bot-engine";
+      }
+      if (detail == null) {
+        detail = directoryDetail(urlMetadataDir);
       }
     } catch (RuntimeException e) {
       detail = e.getMessage();
@@ -98,11 +111,27 @@ public class MediaStorageSettingsService {
         retentionDays,
         exists,
         writable,
-        detail);
+        detail,
+        urlMetadataDir,
+        urlMetadataMigration());
   }
 
   private String storageDir() {
     return normalizeStorageDir(configService.getConfigValue(STORAGE_DIR_KEY, STORAGE_DIR_ENV, DEFAULT_STORAGE_DIR));
+  }
+
+  private String urlMetadataDir() {
+    String configured = configService.getConfigValue(URL_METADATA_DIR_KEY, URL_METADATA_DIR_ENV, DEFAULT_URL_METADATA_DIR);
+    String normalized = configured == null || configured.isBlank() ? DEFAULT_URL_METADATA_DIR : configured.trim();
+    while (normalized.length() > 1 && normalized.endsWith("/")) {
+      normalized = normalized.substring(0, normalized.length() - 1);
+    }
+    return normalized;
+  }
+
+  private boolean urlMetadataMigration() {
+    return configService.getConfigBooleanValue(
+        URL_METADATA_MIGRATION_KEY, URL_METADATA_MIGRATION_ENV, false);
   }
 
   private String publicUrlPrefix() {
@@ -122,14 +151,32 @@ public class MediaStorageSettingsService {
   }
 
   private void ensureSupportedStorageDir(String storageDir) {
-    Path path = Path.of(storageDir);
+    ensureSupportedRuntimeDir(storageDir, "Storage directory");
+  }
+
+  private void ensureSupportedRuntimeDir(String value, String fieldName) {
+    Path path = Path.of(value);
     if (!path.isAbsolute()) {
-      throw new IllegalArgumentException("Storage directory must be absolute");
+      throw new IllegalArgumentException(fieldName + " must be absolute");
     }
     Path normalized = path.normalize();
     if (!normalized.startsWith("/runtime")) {
-      throw new IllegalArgumentException("Storage directory must be under /runtime");
+      throw new IllegalArgumentException(fieldName + " must be under /runtime");
     }
+  }
+
+  private String directoryDetail(String value) {
+    Path path = Path.of(value);
+    if (!Files.exists(path)) {
+      return "Directory does not exist yet";
+    }
+    if (!Files.isDirectory(path)) {
+      return "Path exists but is not a directory";
+    }
+    if (!Files.isWritable(path)) {
+      return "Directory is not writable by bot-engine";
+    }
+    return null;
   }
 
   private void ensureDirectory(String storageDir) {

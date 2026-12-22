@@ -1,9 +1,11 @@
 package org.freakz.web.controller;
 
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.Locale;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -18,6 +20,7 @@ import org.freakz.web.security.BotUserPrincipal;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -41,7 +44,14 @@ public class LiveMediaController {
   }
 
   @GetMapping
-  public LiveMediaResponse getLiveMedia(@AuthenticationPrincipal BotUserPrincipal principal) {
+  public LiveMediaResponse getLiveMedia(
+      @AuthenticationPrincipal BotUserPrincipal principal,
+      @RequestParam(required = false) Integer page,
+      @RequestParam(required = false) Integer pageSize,
+      @RequestParam(required = false) String channel,
+      @RequestParam(required = false) String type,
+      @RequestParam(required = false) String query) {
+    Pagination.PageRequest pageRequest = Pagination.request(page, pageSize);
     try {
       ResponseEntity<MediaStorageSettingsResponse> response = engineClient.getMediaStorageSettings();
       MediaStorageSettingsResponse settings = response.getBody();
@@ -61,20 +71,86 @@ public class LiveMediaController {
           .filter(item -> canView(principal, item.sourceProtocol(), item.sourceChannelAlias()))
           .map(LiveMediaItem::fromMedia)
           .toList();
-      List<LiveMediaItem> urlItems = new UrlArchiveStore(storageDir, jsonMapper).listActive().stream()
+      List<LiveMediaItem> urlItems = urlArchiveStore(settings).listActive().stream()
           .filter(item -> canView(principal, item.sourceProtocol(), item.sourceChannelAlias()))
           .map(LiveMediaItem::fromUrl)
           .toList();
-      List<LiveMediaItem> items = Stream.concat(mediaItems.stream(), urlItems.stream())
+      List<LiveMediaItem> accessibleItems = Stream.concat(mediaItems.stream(), urlItems.stream())
           .sorted(Comparator
               .comparing(LiveMediaItem::createdAt, Comparator.nullsLast(Comparator.reverseOrder()))
               .thenComparing(LiveMediaItem::type, Comparator.nullsLast(Comparator.naturalOrder()))
               .thenComparing(LiveMediaItem::id, Comparator.nullsLast(Comparator.naturalOrder())))
           .toList();
-      return LiveMediaResponse.from(settings, items, settings.detail());
+      int accessibleCount = accessibleItems.size();
+      List<String> channels = accessibleItems.stream()
+          .map(LiveMediaItem::sourceChannelAlias)
+          .filter(alias -> alias != null && !alias.isBlank())
+          .distinct()
+          .sorted()
+          .toList();
+      List<LiveMediaItem> filteredItems = accessibleItems.stream()
+          .filter(item -> matchesFilters(item, channel, type, query))
+          .toList();
+      Pagination.PageResult<LiveMediaItem> pageResult = Pagination.paginate(filteredItems, pageRequest);
+      return LiveMediaResponse.from(
+          settings, pageResult, accessibleCount, channels, pageRequest, settings.detail());
     } catch (Exception e) {
       return LiveMediaResponse.unavailable(e.getMessage());
     }
+  }
+
+  public LiveMediaResponse getLiveMedia(BotUserPrincipal principal) {
+    return getLiveMedia(principal, null, null, null, null, null);
+  }
+
+  private UrlArchiveStore urlArchiveStore(MediaStorageSettingsResponse settings) {
+    Path storageDir = Path.of(settings.storageDir());
+    Path metadataDir = settings.urlMetadataDir() == null || settings.urlMetadataDir().isBlank()
+        ? storageDir.resolve("url-metadata")
+        : Path.of(settings.urlMetadataDir());
+    if (Boolean.TRUE.equals(settings.urlMetadataMigration())) {
+      return new UrlArchiveStore(
+          storageDir, metadataDir, storageDir.resolve("url-metadata"), jsonMapper, Clock.systemUTC());
+    }
+    return new UrlArchiveStore(storageDir, metadataDir, jsonMapper);
+  }
+
+  private boolean matchesFilters(LiveMediaItem item, String channel, String type, String query) {
+    if (channel != null && !channel.isBlank() && !channel.equals("all")
+        && !channel.equals(item.sourceChannelAlias())) {
+      return false;
+    }
+    if (type != null && !type.isBlank() && !type.equals("all") && !matchesType(item, type)) {
+      return false;
+    }
+    if (query == null || query.isBlank()) {
+      return true;
+    }
+    String normalizedQuery = query.trim().toLowerCase(Locale.ROOT);
+    return Stream.of(
+            item.originalFileName(),
+            item.contentType(),
+            item.url(),
+            item.title(),
+            item.description(),
+            item.author(),
+            item.provider(),
+            item.sourceSender(),
+            item.sourceChannelAlias(),
+            item.sourceChannelName(),
+            item.sourceNetwork(),
+            item.sourceProtocol())
+        .filter(value -> value != null)
+        .map(value -> value.toLowerCase(Locale.ROOT))
+        .anyMatch(value -> value.contains(normalizedQuery));
+  }
+
+  private boolean matchesType(LiveMediaItem item, String type) {
+    return switch (type) {
+      case "media", "url" -> item.type().equals(type);
+      case "image", "video", "audio", "document" -> type.equals(item.mediaType());
+      default -> false;
+    };
   }
 
   private boolean canView(BotUserPrincipal principal, String sourceProtocol, String sourceChannelAlias) {
@@ -88,7 +164,13 @@ public class LiveMediaController {
       String storageDir,
       String publicUrlPrefix,
       String detail,
-      List<LiveMediaItem> items) {
+      List<LiveMediaItem> items,
+      Integer page,
+      Integer pageSize,
+      Integer totalItems,
+      Integer accessibleItems,
+      Boolean hasMore,
+      List<String> channels) {
 
     static LiveMediaResponse from(
         MediaStorageSettingsResponse settings,
@@ -99,11 +181,40 @@ public class LiveMediaController {
           settings.storageDir(),
           settings.publicUrlPrefix(),
           detail,
-          items == null ? List.of() : items);
+          items == null ? List.of() : items,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null);
+    }
+
+    static LiveMediaResponse from(
+        MediaStorageSettingsResponse settings,
+        Pagination.PageResult<LiveMediaItem> result,
+        int accessibleCount,
+        List<String> channels,
+        Pagination.PageRequest request,
+        String detail) {
+      boolean paginated = request.paginated();
+      return new LiveMediaResponse(
+          Boolean.TRUE.equals(settings.enabled()),
+          settings.storageDir(),
+          settings.publicUrlPrefix(),
+          detail,
+          result.items(),
+          paginated ? result.page() : null,
+          paginated ? result.pageSize() : null,
+          paginated ? result.totalItems() : null,
+          paginated ? accessibleCount : null,
+          paginated ? result.hasMore() : null,
+          paginated ? channels : null);
     }
 
     static LiveMediaResponse unavailable(String detail) {
-      return new LiveMediaResponse(false, null, null, detail, List.of());
+      return new LiveMediaResponse(
+          false, null, null, detail, List.of(), null, null, null, null, null, null);
     }
   }
 
