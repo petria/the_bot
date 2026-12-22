@@ -14,12 +14,13 @@ import {
   Title,
   Tooltip,
 } from '@mantine/core';
-import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Copy, ExternalLink, FileAudio, FileText, FileVideo, Image as ImageIcon, Link2, RefreshCw, Search } from 'lucide-react';
 import { ApiError } from '../api/client';
-import { getLiveMedia, type LiveMediaItem } from '../api/liveMedia';
+import { getLiveMediaStreamUrl, type LiveMediaItem } from '../api/liveMedia';
+import type { MetadataStreamMeta } from '../api/metadataStream';
 import { DEFAULT_PAGE_SIZE } from '../api/pagination';
+import { useMetadataStream } from '../hooks/useMetadataStream';
 import { PaginationControls } from './PaginationControls';
 
 type TypeFilter = 'all' | 'media' | 'url' | 'image' | 'video' | 'audio' | 'document';
@@ -32,26 +33,24 @@ export function LiveMediaPage() {
   const [textFilter, setTextFilter] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [page, setPage] = useState(1);
-  const mediaQuery = useQuery({
-    queryKey: ['live-media', page, typeFilter, channelFilter, textFilter],
-    queryFn: () => getLiveMedia({
-      page,
-      pageSize: DEFAULT_PAGE_SIZE,
-      channel: channelFilter ?? undefined,
-      type: typeFilter,
-      query: textFilter,
-    }),
-    refetchInterval: 30000,
-  });
-
-  const items = mediaQuery.data?.items ?? [];
+  const mediaStream = useMetadataStream<LiveMediaItem, MetadataStreamMeta>(getLiveMediaStreamUrl());
+  const items = useMemo(() => dedupeLiveMedia(mediaStream.items), [mediaStream.items]);
+  const filteredItems = useMemo(() => items.filter((item) => matchesFilters(
+    item, channelFilter, typeFilter, textFilter,
+  )), [items, channelFilter, typeFilter, textFilter]);
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / DEFAULT_PAGE_SIZE));
+  useEffect(() => {
+    if (page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [page, totalPages]);
+  const visibleItems = filteredItems.slice((page - 1) * DEFAULT_PAGE_SIZE, page * DEFAULT_PAGE_SIZE);
   const channelOptions = useMemo(() => {
-    const channels = mediaQuery.data?.channels ?? Array.from(
+    const channels = Array.from(
       new Set(items.map((item) => item.sourceChannelAlias).filter(Boolean) as string[]),
     ).sort();
     return [{ label: 'All channels', value: 'all' }, ...channels.map((value) => ({ label: value, value }))];
-  }, [items, mediaQuery.data?.channels]);
-  const visibleItems = items;
+  }, [items]);
 
   return (
     <Stack gap="md">
@@ -63,23 +62,28 @@ export function LiveMediaPage() {
         <Button
           variant="light"
           leftSection={<RefreshCw size={16} />}
-          onClick={() => mediaQuery.refetch()}
-          loading={mediaQuery.isFetching}
+          onClick={mediaStream.refresh}
+          loading={mediaStream.loading}
         >
           Refresh
         </Button>
       </Group>
 
-      {mediaQuery.isLoading ? <Loader /> : null}
-      {mediaQuery.isError ? <LiveMediaError error={mediaQuery.error} /> : null}
-      {mediaQuery.data && !mediaQuery.data.enabled ? (
+      {mediaStream.loading ? (
+        <Group gap="xs">
+          <Loader size="sm" />
+          <Text size="sm" c="dimmed">Loading metadata… {items.length.toLocaleString('fi-FI')} items loaded</Text>
+        </Group>
+      ) : null}
+      {mediaStream.error ? <LiveMediaError error={mediaStream.error} /> : null}
+      {mediaStream.meta && !mediaStream.meta.enabled ? (
         <Alert color="yellow" variant="light" icon={<AlertCircle size={18} />}>
           Media storage is disabled.
         </Alert>
       ) : null}
-      {mediaQuery.data?.detail ? (
-        <Alert color={mediaQuery.data.enabled ? 'yellow' : 'red'} variant="light" icon={<AlertCircle size={18} />}>
-          {mediaQuery.data.detail}
+      {mediaStream.meta?.detail ? (
+        <Alert color={mediaStream.meta.enabled ? 'yellow' : 'red'} variant="light" icon={<AlertCircle size={18} />}>
+          {mediaStream.meta.detail}
         </Alert>
       ) : null}
 
@@ -127,15 +131,15 @@ export function LiveMediaPage() {
           </Group>
 
           <Group gap="xs">
-            <Badge variant="light">{(mediaQuery.data?.totalItems ?? visibleItems.length).toLocaleString('fi-FI')} matching</Badge>
-            <Badge variant="light" color="gray">{(mediaQuery.data?.accessibleItems ?? items.length).toLocaleString('fi-FI')} accessible</Badge>
+            <Badge variant="light">{filteredItems.length.toLocaleString('fi-FI')} matching</Badge>
+            <Badge variant="light" color="gray">{items.length.toLocaleString('fi-FI')} accessible</Badge>
           </Group>
           <PaginationControls
             page={page}
             pageSize={DEFAULT_PAGE_SIZE}
-            totalItems={mediaQuery.data?.totalItems}
-            hasMore={mediaQuery.data?.hasMore}
-            loading={mediaQuery.isFetching}
+            totalItems={filteredItems.length}
+            hasMore={page < totalPages}
+            loading={mediaStream.loading && items.length === 0}
             onPageChange={setPage}
           />
 
@@ -156,7 +160,7 @@ export function LiveMediaPage() {
                 {visibleItems.length === 0 ? (
                   <Table.Tr>
                     <Table.Td colSpan={7}>
-                      <Text c="dimmed">No live media found.</Text>
+                      <Text c="dimmed">{mediaStream.loading ? 'Loading live media…' : 'No live media found.'}</Text>
                     </Table.Td>
                   </Table.Tr>
                 ) : visibleItems.map((item) => (
@@ -184,6 +188,7 @@ export function LiveMediaPage() {
             items={visibleItems}
             copiedKey={copiedKey}
             onCopy={copyItem}
+            loading={mediaStream.loading && items.length === 0}
           />
         </Stack>
       </Card>
@@ -272,16 +277,18 @@ function MediaCards({
   items,
   copiedKey,
   onCopy,
+  loading,
 }: {
   items: LiveMediaItem[];
   copiedKey: string | null;
   onCopy: (item: LiveMediaItem) => void;
+  loading: boolean;
 }) {
   if (items.length === 0) {
     return (
       <Stack gap="sm" className="data-cards">
         <Card withBorder radius="sm">
-          <Text c="dimmed">No live media found.</Text>
+          <Text c="dimmed">{loading ? 'Loading live media…' : 'No live media found.'}</Text>
         </Card>
       </Stack>
     );
@@ -404,6 +411,68 @@ function copyValue(item: LiveMediaItem) {
 
 function shortPath(item: LiveMediaItem) {
   return `/m/${item.shortCode}`;
+}
+
+function dedupeLiveMedia(items: LiveMediaItem[]): LiveMediaItem[] {
+  const byKey = new Map<string, LiveMediaItem>();
+  items.forEach((item) => byKey.set(itemKey(item), item));
+  return Array.from(byKey.values()).sort((left, right) => {
+    const dateOrder = compareCreatedAt(left.createdAt, right.createdAt);
+    if (dateOrder !== 0) {
+      return dateOrder;
+    }
+    return itemKey(left).localeCompare(itemKey(right));
+  });
+}
+
+function matchesFilters(
+  item: LiveMediaItem,
+  channel: string | null,
+  type: TypeFilter,
+  query: string,
+): boolean {
+  if (channel && channel !== 'all' && channel !== item.sourceChannelAlias) {
+    return false;
+  }
+  if (type !== 'all') {
+    const matchesType = type === 'media' || type === 'url'
+      ? item.type === type
+      : item.mediaType === type;
+    if (!matchesType) {
+      return false;
+    }
+  }
+  const normalizedQuery = query.trim().toLowerCase();
+  if (!normalizedQuery) {
+    return true;
+  }
+  return [
+    item.originalFileName,
+    item.contentType,
+    item.url,
+    item.title,
+    item.description,
+    item.author,
+    item.provider,
+    item.sourceSender,
+    item.sourceChannelAlias,
+    item.sourceChannelName,
+    item.sourceNetwork,
+    item.sourceProtocol,
+  ].some((value) => value?.toLowerCase().includes(normalizedQuery));
+}
+
+function compareCreatedAt(left: string | null, right: string | null): number {
+  if (left === right) {
+    return 0;
+  }
+  if (!left) {
+    return 1;
+  }
+  if (!right) {
+    return -1;
+  }
+  return left < right ? 1 : -1;
 }
 
 function formatBytes(value: number | null | undefined) {

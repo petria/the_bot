@@ -1,9 +1,16 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
-import * as liveMediaApi from '../api/liveMedia';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 import type { LiveMediaItem } from '../api/liveMedia';
-import { renderPage } from '../test/pageTestUtils';
+import type { MetadataStreamMeta } from '../api/metadataStream';
+import { installEventSourceMock, renderPage } from '../test/pageTestUtils';
 import { LiveMediaPage } from './LiveMediaPage';
+
+const meta: MetadataStreamMeta = {
+  enabled: true,
+  storageDir: '/media',
+  publicUrlPrefix: '/media',
+  detail: null,
+};
 
 const imageItem: LiveMediaItem = {
   type: 'media', id: '1', shortCode: 'abc', createdAt: '2026-08-06T10:00:00Z',
@@ -14,57 +21,56 @@ const imageItem: LiveMediaItem = {
   description: null, duration: null, publishedAt: null, viewCount: null,
 };
 
-function mockMedia(items: LiveMediaItem[]) {
-  vi.spyOn(liveMediaApi, 'getLiveMedia').mockResolvedValue({
-    enabled: true,
-    storageDir: '/media',
-    publicUrlPrefix: '/media',
-    detail: null,
-    items,
-  });
+function complete(items: LiveMediaItem[], cacheHit = false) {
+  return { receivedItems: items.length, cacheHit };
 }
 
-function paginatedMedia(page: number, pageSize = 100) {
-  return {
-    enabled: true,
-    storageDir: '/media',
-    publicUrlPrefix: '/media',
-    detail: null,
-    items: [{ ...imageItem, id: `page-${page}`, originalFileName: `page-${page}.png` }],
-    page,
-    pageSize,
-    totalItems: 200,
-    accessibleItems: 250,
-    hasMore: page < 2,
-    channels: ['DISCORD-TEST'],
-  };
+async function openPage() {
+  const sources = installEventSourceMock();
+  renderPage(<LiveMediaPage />);
+  await waitFor(() => expect(sources).toHaveLength(1));
+  return sources;
 }
 
 describe('LiveMediaPage', () => {
-  it('renders captured media with its source channel', async () => {
-    mockMedia([imageItem]);
+  it('renders streamed captured media with its source channel', async () => {
+    const sources = await openPage();
 
-    renderPage(<LiveMediaPage />);
+    act(() => {
+      sources[0].emit('meta', meta);
+      sources[0].emit('batch', [imageItem]);
+      sources[0].emit('complete', complete([imageItem]));
+    });
 
-    expect(await screen.findByText('Live Media')).toBeInTheDocument();
     expect((await screen.findAllByText('chart.png')).length).toBeGreaterThan(0);
     expect((await screen.findAllByText('DISCORD-TEST')).length).toBeGreaterThan(0);
+    expect(sources[0].url).toBe('/api/web/live-media/stream');
   });
 
-  it('renders captured documents', async () => {
-    mockMedia([{ ...imageItem, id: '2', shortCode: 'pdf12', contentType: 'application/pdf', mediaType: 'document', originalFileName: 'document.pdf', sizeBytes: 2048, url: '/m/pdf12' }]);
+  it('renders streamed captured documents', async () => {
+    const sources = await openPage();
+    const documentItem = {
+      ...imageItem, id: '2', shortCode: 'pdf12', contentType: 'application/pdf',
+      mediaType: 'document' as const, originalFileName: 'document.pdf', sizeBytes: 2048,
+    };
 
-    renderPage(<LiveMediaPage />);
+    act(() => {
+      sources[0].emit('meta', meta);
+      sources[0].emit('batch', [documentItem]);
+      sources[0].emit('complete', complete([documentItem]));
+    });
 
     expect((await screen.findAllByText('document.pdf')).length).toBeGreaterThan(0);
     expect((await screen.findAllByText('document')).length).toBeGreaterThan(0);
   });
 
   it('stacks the filter fields into a mobile field row', async () => {
-    mockMedia([]);
+    const sources = installEventSourceMock();
     const { container } = renderPage(<LiveMediaPage />);
+    await waitFor(() => expect(sources).toHaveLength(1));
+    act(() => sources[0].emit('complete', complete([])));
 
-    await screen.findByText('Live Media');
+    await screen.findAllByText('Live Media');
     const fieldRow = container.querySelector('.field-row');
     expect(fieldRow).not.toBeNull();
     expect(fieldRow?.querySelectorAll('.mantine-TextInput-root')).toHaveLength(1);
@@ -73,12 +79,16 @@ describe('LiveMediaPage', () => {
   });
 
   it('renders a card variant that repeats every table column', async () => {
-    mockMedia([imageItem]);
-    const { container } = renderPage(<LiveMediaPage />);
+    const sources = await openPage();
+    act(() => {
+      sources[0].emit('meta', meta);
+      sources[0].emit('batch', [imageItem]);
+      sources[0].emit('complete', complete([imageItem]));
+    });
 
     await screen.findAllByText('chart.png');
-    const table = container.querySelector('.data-table');
-    const cards = container.querySelector('.data-cards');
+    const table = document.querySelector('.data-table');
+    const cards = document.querySelector('.data-cards');
     expect(table).toBeInTheDocument();
     expect(cards).toBeInTheDocument();
 
@@ -94,51 +104,72 @@ describe('LiveMediaPage', () => {
     expect(within(card as HTMLElement).getByRole('button', { name: 'Copy link' }).closest('.action-row')).toBeInTheDocument();
   });
 
-  it('keeps a readable empty state in the card variant', async () => {
-    mockMedia([]);
-    const { container } = renderPage(<LiveMediaPage />);
+  it('keeps a readable empty state after the stream completes', async () => {
+    const sources = await openPage();
+    act(() => {
+      sources[0].emit('meta', meta);
+      sources[0].emit('complete', complete([]));
+    });
 
-    const cards = container.querySelector('.data-cards');
-    expect(cards).toBeInTheDocument();
-    expect(within(cards as HTMLElement).getByText('No live media found.')).toBeInTheDocument();
+    expect((await screen.findAllByText('No live media found.')).length).toBeGreaterThan(0);
   });
 
-  it('uses server pagination and resets the page when the filter changes', async () => {
-    const getLiveMedia = vi.spyOn(liveMediaApi, 'getLiveMedia').mockImplementation(
-      async (params) => paginatedMedia(params?.page ?? 1, params?.pageSize),
-    );
+  it('shows batches before completion and paginates and filters locally', async () => {
+    const sources = await openPage();
+    const items = Array.from({ length: 101 }, (_, index) => ({
+      ...imageItem,
+      id: String(index + 1),
+      originalFileName: `item-${index + 1}.png`,
+      createdAt: new Date(Date.UTC(2026, 7, 6, 10, 0, 100 - index)).toISOString(),
+    }));
 
-    renderPage(<LiveMediaPage />);
-
-    expect(await screen.findAllByText('page-1.png')).not.toHaveLength(0);
-    expect(getLiveMedia).toHaveBeenCalledWith({
-      page: 1,
-      pageSize: 100,
-      channel: 'all',
-      type: 'all',
-      query: '',
+    act(() => {
+      sources[0].emit('meta', meta);
+      sources[0].emit('batch', items.slice(0, 100));
     });
-    expect(screen.getByText('200 matching')).toBeInTheDocument();
-    expect(screen.getByText('250 accessible')).toBeInTheDocument();
+    expect((await screen.findAllByText('item-1.png')).length).toBeGreaterThan(0);
+    expect(screen.getByText(/100 items loaded/)).toBeInTheDocument();
+
+    act(() => {
+      sources[0].emit('batch', items.slice(100));
+      sources[0].emit('complete', complete(items));
+    });
+    expect(await screen.findByText('101 matching')).toBeInTheDocument();
+    expect(screen.getByText('101 accessible')).toBeInTheDocument();
 
     const next = screen.getByRole('button', { name: 'Next' });
     await waitFor(() => expect(next).toBeEnabled());
     fireEvent.click(next);
-
-    expect(await screen.findAllByText('page-2.png')).not.toHaveLength(0);
-    expect(screen.queryAllByText('page-1.png')).toHaveLength(0);
-    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
-    await waitFor(() => expect(getLiveMedia).toHaveBeenLastCalledWith(
-      expect.objectContaining({ page: 2 }),
-    ));
+    expect((await screen.findAllByText('item-101.png')).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('item-1.png')).toHaveLength(0);
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter' }), {
-      target: { value: 'chart' },
+      target: { value: 'item-101.png' },
+    });
+    expect(await screen.findByText('1 matching')).toBeInTheDocument();
+    expect((await screen.findAllByText('item-101.png')).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('item-1.png')).toHaveLength(0);
+  }, 20000);
+
+  it('opens a new stream when Refresh is clicked', async () => {
+    const sources = await openPage();
+    act(() => {
+      sources[0].emit('meta', meta);
+      sources[0].emit('batch', [imageItem]);
+      sources[0].emit('complete', complete([imageItem]));
+    });
+    await screen.findAllByText('chart.png');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(sources).toHaveLength(2));
+    const refreshed = { ...imageItem, id: 'new', originalFileName: 'fresh.png' };
+    act(() => {
+      sources[1].emit('meta', meta);
+      sources[1].emit('batch', [refreshed]);
+      sources[1].emit('complete', complete([refreshed]));
     });
 
-    await waitFor(() => expect(getLiveMedia).toHaveBeenLastCalledWith(
-      expect.objectContaining({ page: 1, query: 'chart' }),
-    ));
-    expect(await screen.findAllByText('page-1.png')).not.toHaveLength(0);
+    expect((await screen.findAllByText('fresh.png')).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('chart.png')).toHaveLength(0);
   });
 });

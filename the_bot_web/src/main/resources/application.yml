@@ -47,6 +47,10 @@ the:
       bot-whatsapp-base-url: ${THE_BOT_WEB_BOT_WHATSAPP_BASE_URL:http://localhost:8095}
       bot-web-base-url: ${THE_BOT_REST_BOT_WEB_BASE_URL:http://localhost:8091}
     internal-api-token: ${THE_BOT_INTERNAL_API_TOKEN:}
+    web:
+      media-cache:
+        maximum-size: ${THE_BOT_WEB_MEDIA_CACHE_MAXIMUM_SIZE:4}
+        ttl: ${THE_BOT_WEB_MEDIA_CACHE_TTL:30s}
 
 management:
   endpoints:

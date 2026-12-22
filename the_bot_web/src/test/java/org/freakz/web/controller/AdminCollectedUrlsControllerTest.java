@@ -14,6 +14,7 @@ import org.freakz.common.urlarchive.UrlArchiveStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -136,6 +137,20 @@ class AdminCollectedUrlsControllerTest {
     assertThat(response.page()).isNull();
     assertThat(response.totalItems()).isNull();
     assertThat(response.providers()).isNull();
+  }
+
+  @Test
+  void streamReturnsAnEventStreamResponse() {
+    AdminCollectedUrlsController controller = controller(
+        JsonMapper.builder().findAndAddModules().build(), settings(true));
+
+    ResponseEntity<SseEmitter> response = controller.stream();
+
+    assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+    assertThat(response.getHeaders().getContentType().toString()).isEqualTo("text/event-stream");
+    assertThat(response.getHeaders().getFirst("X-Accel-Buffering")).isEqualTo("no");
+    assertThat(response.getHeaders().getFirst("Cache-Control")).contains("no-cache");
+    assertThat(response.getBody()).isNotNull();
   }
 
   private AdminCollectedUrlsController controller(JsonMapper mapper, MediaStorageSettingsResponse settings) {

@@ -43,3 +43,7 @@ export function getCollectedUrls(params?: CollectedUrlsQuery): Promise<Collected
     : '/api/web/admin/collected-urls';
   return getJson<CollectedUrlsResponse>(path);
 }
+
+export function getCollectedUrlsStreamUrl(): string {
+  return '/api/web/admin/collected-urls/stream';
+}

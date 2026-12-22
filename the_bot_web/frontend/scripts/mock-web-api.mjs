@@ -676,6 +676,33 @@ const streamEvents = [
     frames: [`event: status\ndata: ${JSON.stringify(systemStatus)}\n\n`],
   },
   {
+    match: '/api/web/live-media/stream',
+    frames: [
+      `event: meta\ndata: ${JSON.stringify({
+        enabled: liveMedia.enabled,
+        storageDir: liveMedia.storageDir,
+        publicUrlPrefix: liveMedia.publicUrlPrefix,
+        detail: liveMedia.detail,
+      })}\n\n`,
+      `event: batch\ndata: ${JSON.stringify(liveMedia.items.slice(0, 1))}\n\n`,
+      `event: batch\ndata: ${JSON.stringify(liveMedia.items.slice(1))}\n\n`,
+      `event: complete\ndata: ${JSON.stringify({ receivedItems: liveMedia.items.length, cacheHit: false })}\n\n`,
+    ],
+  },
+  {
+    match: '/api/web/admin/collected-urls/stream',
+    frames: [
+      `event: meta\ndata: ${JSON.stringify({
+        enabled: collectedUrls.enabled,
+        storageDir: collectedUrls.storageDir,
+        detail: collectedUrls.detail,
+      })}\n\n`,
+      `event: batch\ndata: ${JSON.stringify(collectedUrls.items.slice(0, 1))}\n\n`,
+      `event: batch\ndata: ${JSON.stringify(collectedUrls.items.slice(1))}\n\n`,
+      `event: complete\ndata: ${JSON.stringify({ receivedItems: collectedUrls.items.length, cacheHit: false })}\n\n`,
+    ],
+  },
+  {
     match: '/api/web/console/stream',
     frames: [
       `data: ${JSON.stringify({ id: 1, requestId: 0, createdAt: Date.now(), message: 'the-bot> Console session ready. Try !water.' })}\n\n`,

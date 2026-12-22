@@ -51,3 +51,7 @@ export function getLiveMedia(params?: LiveMediaQuery): Promise<LiveMediaResponse
     : '/api/web/live-media';
   return getJson<LiveMediaResponse>(path);
 }
+
+export function getLiveMediaStreamUrl(): string {
+  return '/api/web/live-media/stream';
+}

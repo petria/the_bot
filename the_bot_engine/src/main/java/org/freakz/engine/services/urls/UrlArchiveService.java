@@ -6,14 +6,17 @@ import java.time.Clock;
 import java.time.Duration;
 
 import org.freakz.common.chat.ChatIdentityUtil;
+import org.freakz.common.model.media.MediaStorageChangedEvent;
 import org.freakz.common.model.botconfig.Channel;
 import org.freakz.common.model.engine.EngineRequest;
 import org.freakz.common.model.engine.system.MediaStorageSettingsResponse;
+import org.freakz.common.spring.rest.RestBotWebSystemClient;
 import org.freakz.common.urlarchive.UrlArchiveSource;
 import org.freakz.common.urlarchive.UrlArchiveStore;
 import org.freakz.engine.services.media.MediaStorageSettingsService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -25,10 +28,20 @@ public class UrlArchiveService {
 
   private final MediaStorageSettingsService mediaStorageSettingsService;
   private final JsonMapper jsonMapper;
+  private final RestBotWebSystemClient botWebClient;
 
   public UrlArchiveService(MediaStorageSettingsService mediaStorageSettingsService, JsonMapper jsonMapper) {
+    this(mediaStorageSettingsService, jsonMapper, null);
+  }
+
+  @Autowired
+  public UrlArchiveService(
+      MediaStorageSettingsService mediaStorageSettingsService,
+      JsonMapper jsonMapper,
+      RestBotWebSystemClient botWebClient) {
     this.mediaStorageSettingsService = mediaStorageSettingsService;
     this.jsonMapper = jsonMapper;
+    this.botWebClient = botWebClient;
   }
 
   public void archive(UrlResolution resolution, EngineRequest request, Channel channel) {
@@ -65,9 +78,22 @@ public class UrlArchiveService {
               request.getEchoToAlias(),
               channel == null ? null : channel.getName(),
               request.getFromSender()));
+      notifyStorageChanged(settings);
     } catch (Exception e) {
       log.warn("Unable to archive URL {}: {}", url, e.getMessage());
       log.debug("URL archive failure", e);
+    }
+  }
+
+  private void notifyStorageChanged(MediaStorageSettingsResponse settings) {
+    if (botWebClient == null) {
+      return;
+    }
+    try {
+      botWebClient.publishMediaStorageChangedAsync(new MediaStorageChangedEvent(
+          settings.storageDir(), settings.urlMetadataDir(), settings.urlMetadataMigration()));
+    } catch (RuntimeException e) {
+      log.debug("Unable to publish media storage change: {}", e.getMessage());
     }
   }
 
