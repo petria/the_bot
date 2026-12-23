@@ -18,7 +18,7 @@ class GenericHtmlUrlResolverTest {
   void prefersOpenGraphMetadataOverHtmlTitle() {
     URI uri = URI.create("https://example.test");
     SafeUrlDocumentFetcher fetcher = mock(SafeUrlDocumentFetcher.class);
-    when(fetcher.fetch(uri)).thenReturn(Optional.of(Jsoup.parse("""
+    when(fetcher.fetchMetadata(uri)).thenReturn(Optional.of(Jsoup.parse("""
         <html>
           <head>
             <title>Fallback title</title>
@@ -44,5 +44,7 @@ class GenericHtmlUrlResolverTest {
     var fetcher = new SafeUrlDocumentFetcher(new UrlResolverProperties());
 
     assertThat(fetcher.fetch(URI.create("http://127.0.0.1:80/"))).isEmpty();
+    assertThat(fetcher.fetchMetadata(URI.create("http://127.0.0.1:80/"))).isEmpty();
   }
+
 }

@@ -1,9 +1,13 @@
 package org.freakz.common.net;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.Map;
 
 import org.apache.hc.client5.http.DnsResolver;
@@ -22,8 +26,19 @@ public final class PublicHttpFetcher {
 
   public static Result get(URI uri, Map<String, String> headers, int connectMillis, int readMillis,
       int maxBytes, int maxRedirects) throws IOException {
+    return get(uri, headers, connectMillis, readMillis, maxBytes, maxRedirects, true, false);
+  }
+
+  /** Fetches only the HTML metadata prefix, stopping at the head boundary or the byte limit. */
+  public static Result getMetadata(URI uri, Map<String, String> headers, int connectMillis, int readMillis,
+      int maxBytes, int maxRedirects) throws IOException {
+    return get(uri, headers, connectMillis, readMillis, maxBytes, maxRedirects, true, true);
+  }
+
+  private static Result get(URI uri, Map<String, String> headers, int connectMillis, int readMillis,
+      int maxBytes, int maxRedirects, boolean requirePublic, boolean metadataOnly) throws IOException {
     for (int redirects = 0; ; redirects++) {
-      Result response = fetchOnce(uri, headers, connectMillis, readMillis, maxBytes, true);
+      Result response = fetchOnce(uri, headers, connectMillis, readMillis, maxBytes, requirePublic, metadataOnly);
       if (response.location() == null) {
         return response;
       }
@@ -41,7 +56,7 @@ public final class PublicHttpFetcher {
   /** Uses an operator-configured service endpoint. The caller must construct the URL itself. */
   public static Result getConfiguredService(URI uri, Map<String, String> headers, int connectMillis,
       int readMillis, int maxBytes) throws IOException {
-    Result result = fetchOnce(uri, headers, connectMillis, readMillis, maxBytes, false);
+    Result result = fetchOnce(uri, headers, connectMillis, readMillis, maxBytes, false, false);
     if (result.location() != null) {
       throw new IOException("Configured service attempted a redirect");
     }
@@ -49,7 +64,7 @@ public final class PublicHttpFetcher {
   }
 
   private static Result fetchOnce(URI uri, Map<String, String> headers, int connectMillis, int readMillis,
-      int maxBytes, boolean requirePublic) throws IOException {
+      int maxBytes, boolean requirePublic, boolean metadataOnly) throws IOException {
     var pool = PoolingHttpClientConnectionManagerBuilder.create()
         .setDefaultConnectionConfig(ConnectionConfig.custom()
             .setConnectTimeout(Timeout.ofMilliseconds(connectMillis))
@@ -72,6 +87,10 @@ public final class PublicHttpFetcher {
         if (status < 200 || status >= 300 || response.getEntity() == null) {
           throw new IOException("HTTP fetch failed with status " + status);
         }
+        if (metadataOnly) {
+          byte[] body = readMetadata(response.getEntity().getContent(), maxBytes);
+          return new Result(uri, response.getEntity().getContentType(), body, null);
+        }
         if (response.getEntity().getContentLength() > maxBytes) {
           throw new IOException("HTTP response exceeds the configured size limit");
         }
@@ -82,6 +101,34 @@ public final class PublicHttpFetcher {
         return new Result(uri, response.getEntity().getContentType(), body, null);
       }
     }
+  }
+
+  private static byte[] readMetadata(InputStream input, int maxBytes) throws IOException {
+    if (maxBytes <= 0) {
+      throw new IOException("Metadata response size limit must be positive");
+    }
+    ByteArrayOutputStream output = new ByteArrayOutputStream(Math.min(maxBytes, 8192));
+    byte[] buffer = new byte[8192];
+    String trailing = "";
+    int total = 0;
+    while (total < maxBytes) {
+      int read = input.read(buffer, 0, Math.min(buffer.length, maxBytes - total));
+      if (read < 0) {
+        break;
+      }
+      if (read == 0) {
+        continue;
+      }
+      output.write(buffer, 0, read);
+      total += read;
+      String chunk = new String(buffer, 0, read, StandardCharsets.ISO_8859_1);
+      String searchable = trailing + chunk;
+      if (searchable.toLowerCase(Locale.ROOT).contains("</head>")) {
+        break;
+      }
+      trailing = searchable.length() > 6 ? searchable.substring(searchable.length() - 6) : searchable;
+    }
+    return output.toByteArray();
   }
 
   private static boolean sameOrigin(URI source, URI target) {

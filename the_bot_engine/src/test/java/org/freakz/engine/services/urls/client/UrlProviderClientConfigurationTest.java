@@ -16,6 +16,7 @@ class UrlProviderClientConfigurationTest {
     contextRunner.run(context -> {
       assertThat(context).hasSingleBean(YouTubeApiClient.class);
       assertThat(context).hasSingleBean(WikipediaApiClient.class);
+      assertThat(context).hasSingleBean(ImdbMetadataClient.class);
     });
   }
 }

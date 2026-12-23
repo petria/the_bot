@@ -33,6 +33,12 @@ public class UrlProviderClientConfiguration {
     return factory.createClient(WikipediaApiClient.class);
   }
 
+  @Bean
+  ImdbMetadataClient imdbMetadataClient(UrlResolverProperties properties) {
+    return new ImdbMetadataClient(
+        providerRestClient(properties).build(), properties.getImdb().getApiKey());
+  }
+
   private RestClient.Builder providerRestClient(UrlResolverProperties properties) {
     HttpClient httpClient = HttpClient.newBuilder()
         .connectTimeout(Duration.ofMillis(properties.getConnectTimeoutMillis()))
