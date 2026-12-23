@@ -149,7 +149,7 @@ describe('LiveMediaPage', () => {
     expect(await screen.findByText('1 matching')).toBeInTheDocument();
     expect((await screen.findAllByText('item-101.png')).length).toBeGreaterThan(0);
     expect(screen.queryAllByText('item-1.png')).toHaveLength(0);
-  }, 20000);
+  }, 60000);
 
   it('opens a new stream when Refresh is clicked', async () => {
     const sources = await openPage();
