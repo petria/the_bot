@@ -41,7 +41,7 @@ public class GenericHtmlUrlResolver implements UrlResolver {
 
   @Override
   public Optional<UrlResolution> resolve(URI uri) {
-    return documentFetcher.fetch(uri).flatMap(document -> resolve(uri, document));
+    return documentFetcher.fetchMetadata(uri).flatMap(document -> resolve(uri, document));
   }
 
   Optional<UrlResolution> resolve(URI uri, Document document) {

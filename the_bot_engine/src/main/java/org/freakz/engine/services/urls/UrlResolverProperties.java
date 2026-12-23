@@ -21,6 +21,7 @@ public class UrlResolverProperties {
   private Youtube youtube = new Youtube();
   private Wikipedia wikipedia = new Wikipedia();
   private Nettiauto nettiauto = new Nettiauto();
+  private Imdb imdb = new Imdb();
 
   public int getMaxUrlsPerMessage() {
     return maxUrlsPerMessage;
@@ -116,6 +117,36 @@ public class UrlResolverProperties {
 
   public void setNettiauto(Nettiauto nettiauto) {
     this.nettiauto = nettiauto;
+  }
+
+  public Imdb getImdb() {
+    return imdb;
+  }
+
+  public void setImdb(Imdb imdb) {
+    this.imdb = imdb;
+  }
+
+  public static class Imdb {
+
+    private String baseUrl;
+    private String apiKey;
+
+    public String getBaseUrl() {
+      return baseUrl;
+    }
+
+    public void setBaseUrl(String baseUrl) {
+      this.baseUrl = baseUrl;
+    }
+
+    public String getApiKey() {
+      return apiKey;
+    }
+
+    public void setApiKey(String apiKey) {
+      this.apiKey = apiKey;
+    }
   }
 
   public static class Youtube {

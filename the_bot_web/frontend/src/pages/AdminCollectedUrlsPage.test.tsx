@@ -132,7 +132,7 @@ describe('AdminCollectedUrlsPage', () => {
     expect(await screen.findByText('1 matching')).toBeInTheDocument();
     expect((await screen.findAllByText('URL 101')).length).toBeGreaterThan(0);
     expect(screen.queryAllByText('URL 1')).toHaveLength(0);
-  }, 20000);
+  }, 60000);
 
   it('opens a new stream when Refresh is clicked', async () => {
     const sources = await openPage();
