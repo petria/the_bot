@@ -5,6 +5,8 @@ import org.freakz.common.model.connectionmanager.SendMessageByEchoToAliasRespons
 import org.freakz.common.model.stats.LiveCountsSnapshot;
 import org.freakz.common.model.engine.EngineRequest;
 import org.freakz.common.model.engine.EngineResponse;
+import org.freakz.common.model.engine.mcp.McpCommandRequest;
+import org.freakz.common.model.engine.mcp.McpToolRequest;
 import org.freakz.common.model.engine.aicommand.AiCommandConfigResponse;
 import org.freakz.common.model.engine.livechannel.LiveChannelSendRequest;
 import org.freakz.common.model.engine.livechannel.LiveChannelSendResponse;
@@ -62,6 +64,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.client.RestClientResponseException;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.util.List;
@@ -99,9 +102,15 @@ public class EngineController {
     return ResponseEntity.badRequest().body(new ErrorResponse(e.getMessage(), cause == null ? null : cause.getMessage()));
   }
 
+  @ExceptionHandler(SecurityException.class)
+  public ResponseEntity<ErrorResponse> forbidden(SecurityException e) {
+    return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new ErrorResponse(e.getMessage(), null));
+  }
+
   private final BotEngine botEngine;
   private final TopCountService countService;
   private final LiveCountEventService liveCountEventService;
+  private final JsonMapper jsonMapper;
 
   private final UsersService usersService;
 
@@ -144,7 +153,8 @@ public class EngineController {
       MediaStorageSettingsService mediaStorageSettingsService,
       IrcOperatorManagementService ircOperatorManagementService,
       IrcTopicManagementService ircTopicManagementService,
-      LiveCountEventService liveCountEventService) {
+      LiveCountEventService liveCountEventService,
+      JsonMapper jsonMapper) {
     this.botEngine = botEngine;
     this.countService = countService;
     this.liveCountEventService = liveCountEventService;
@@ -165,6 +175,7 @@ public class EngineController {
     this.mediaStorageSettingsService = mediaStorageSettingsService;
     this.ircOperatorManagementService = ircOperatorManagementService;
     this.ircTopicManagementService = ircTopicManagementService;
+    this.jsonMapper = jsonMapper;
   }
 
   @PostMapping("/handle_request")
@@ -182,6 +193,54 @@ public class EngineController {
         .build();
 //        log.debug("<<<< handle done");
     return ResponseEntity.ok(response);
+  }
+
+  @PostMapping("/internal/mcp/command")
+  public ResponseEntity<EngineResponse> handleMcpCommand(@RequestBody McpCommandRequest request) throws Exception {
+    if (request == null) {
+      throw new IllegalArgumentException("MCP command request is required");
+    }
+    EngineRequest engineRequest = mcpRequest(
+        request.username(), request.command(), request.echoToAlias(), request.fromConnectionId());
+    UserAndReply reply = botEngine.handleMcpCommand(engineRequest, request.scopes(), request.network());
+    return ResponseEntity.ok(EngineResponse.builder()
+        .message(reply.getReplyMessage())
+        .user(reply.getUser())
+        .build());
+  }
+
+  @PostMapping("/internal/mcp/tools")
+  public ResponseEntity<String> handleMcpTool(@RequestBody McpToolRequest request) {
+    if (request == null) {
+      throw new IllegalArgumentException("MCP tool request is required");
+    }
+    EngineRequest engineRequest = mcpRequest(
+        request.username(), "", request.echoToAlias(), request.fromConnectionId());
+    User user = botEngine.resolveMcpUser(engineRequest, request.scopes(), false);
+    engineRequest.setUser(user);
+    if (request.network() != null && !request.network().isBlank()) {
+      engineRequest.setNetwork(request.network().trim());
+    }
+    String result = aiCommandToolRegistry.execute(
+        request.tool(), jsonMapper.valueToTree(request.arguments()), engineRequest);
+    return ResponseEntity.ok(result);
+  }
+
+  private EngineRequest mcpRequest(
+      String username, String command, String echoToAlias, Integer fromConnectionId) {
+    return EngineRequest.builder()
+        .timestamp(System.currentTimeMillis())
+        .command(command == null ? "" : command)
+        .network("BOT_MCP_CLIENT")
+        .chatProtocol("mcp")
+        .chatType("channel")
+        .fromSender(username)
+        .fromSenderId("MCP:" + (username == null ? "" : username))
+        .fromConnectionId(fromConnectionId == null ? -1 : fromConnectionId)
+        .echoToAlias(echoToAlias)
+        .replyTo(echoToAlias)
+        .isPrivateChannel(true)
+        .build();
   }
 
 

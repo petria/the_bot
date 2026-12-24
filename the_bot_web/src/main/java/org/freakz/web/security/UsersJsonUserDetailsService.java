@@ -123,6 +123,7 @@ public class UsersJsonUserDetailsService implements UserDetailsService {
     if (username == null) {
       throw new IllegalArgumentException("Username is required");
     }
+    rejectMcpAgentUsername(username);
     validateNewPassword(create.password(), create.password());
     UserHomeChannel homeChannel = requireConfiguredHomeChannel(create.homeChannel());
 
@@ -151,6 +152,7 @@ public class UsersJsonUserDetailsService implements UserDetailsService {
     if (username == null) {
       throw new IllegalArgumentException("Username is required");
     }
+    rejectMcpAgentUsername(username);
     validateNewPassword(create.password(), create.password());
     UserHomeChannel homeChannel = requireConfiguredHomeChannel(create.homeChannel());
 
@@ -186,6 +188,7 @@ public class UsersJsonUserDetailsService implements UserDetailsService {
     if (update == null) {
       throw new IllegalArgumentException("Update user request is required");
     }
+    rejectMcpAgentMutation(id);
     User updated = usersStore.updateById(id, current -> {
       User copy = UsersJsonStore.copyUser(current);
       UserHomeChannel homeChannel = requireConfiguredHomeChannel(update.homeChannel());
@@ -207,6 +210,7 @@ public class UsersJsonUserDetailsService implements UserDetailsService {
     if (passwordReset == null) {
       throw new IllegalArgumentException("Password reset request is required");
     }
+    rejectMcpAgentMutation(id);
     validateNewPassword(passwordReset.password(), passwordReset.password());
 
     User updated = usersStore.updateById(id, current -> {
@@ -219,12 +223,14 @@ public class UsersJsonUserDetailsService implements UserDetailsService {
   }
 
   public User deleteUser(long id) {
+    rejectMcpAgentMutation(id);
     User deleted = usersStore.deleteById(id);
     notifyEngineUsersReload();
     return UsersJsonStore.copyUser(deleted);
   }
 
   public User linkChatIdentity(long id, AdminChatIdentityLink link, String linkedBy) {
+    rejectMcpAgentMutation(id);
     if (link == null) {
       throw new IllegalArgumentException("Chat identity link request is required");
     }
@@ -244,6 +250,7 @@ public class UsersJsonUserDetailsService implements UserDetailsService {
   }
 
   public User unlinkChatIdentity(long id, String identityKey) {
+    rejectMcpAgentMutation(id);
     User updated = usersStore.removeChatIdentity(id, identityKey);
     notifyEngineUsersReload();
     return UsersJsonStore.copyUser(updated);
@@ -254,6 +261,7 @@ public class UsersJsonUserDetailsService implements UserDetailsService {
     if (normalizedUsername == null) {
       throw new UsernameNotFoundException("Missing username");
     }
+    rejectMcpAgentUsername(normalizedUsername);
 
     try {
       User updated = usersStore.updateByUsername(username, current -> {
@@ -278,6 +286,7 @@ public class UsersJsonUserDetailsService implements UserDetailsService {
     if (normalizedUsername == null) {
       throw new UsernameNotFoundException("Missing username");
     }
+    rejectMcpAgentUsername(normalizedUsername);
     if (passwordChange == null) {
       throw new IllegalArgumentException("Password change request is required");
     }
@@ -303,10 +312,88 @@ public class UsersJsonUserDetailsService implements UserDetailsService {
   }
 
   public IrcClaimTokenResponse createIrcClaimToken(String username) {
+    rejectMcpAgentUsername(username);
     User user = findByUsername(username)
         .orElseThrow(() -> new UsernameNotFoundException("No bot user found for username: " + username));
     IrcClaimTokenStore.CreatedToken created = ircClaimTokenStore.createToken(user);
     return new IrcClaimTokenResponse(created.token(), created.expiresAt());
+  }
+
+  public synchronized User ensureMcpAgent() {
+    User existing = findByUsername("mcp-agent").orElse(null);
+    if (existing != null) {
+      if (existing.getId() == null || existing.getId() == 0L) {
+        throw new IllegalStateException("The mcp-agent service user must have a nonzero id");
+      }
+      if (!isBlank(existing.getPassword())) {
+        throw new IllegalStateException("The mcp-agent service user must not have a login password");
+      }
+      List<String> required = mcpAgentPermissions();
+      Set<String> requiredPermissions = new TreeSet<>(required);
+      Set<String> existingPermissions = new TreeSet<>(
+          existing.getPermissions() == null ? List.of() : existing.getPermissions());
+      if (!requiredPermissions.equals(existingPermissions)) {
+        User updated = usersStore.updateByUsername(existing.getUsername(), current -> {
+          User copy = UsersJsonStore.copyUser(current);
+          copy.setPermissions(List.copyOf(requiredPermissions));
+          return copy;
+        });
+        notifyEngineUsersReload();
+        return UsersJsonStore.copyUser(updated);
+      }
+      return UsersJsonStore.copyUser(existing);
+    }
+
+    if (usersStore.findAll().isEmpty()) {
+      usersStore.addUser(User.builder()
+          .username("unknown")
+          .password("")
+          .name("John Doe")
+          .permissions(List.of())
+          .build());
+    }
+    User created = usersStore.addUser(User.builder()
+        .username("mcp-agent")
+        .password("")
+        .name("MCP Agent")
+        .permissions(mcpAgentPermissions())
+        .build());
+    if (created.getId() == null || created.getId() == 0L) {
+      throw new IllegalStateException("The mcp-agent service user must have a nonzero id");
+    }
+    notifyEngineUsersReload();
+    return UsersJsonStore.copyUser(created);
+  }
+
+  private List<String> mcpAgentPermissions() {
+    return List.of(
+        BotPermission.WEB_USER,
+        BotPermission.WEB_ADMIN,
+        BotPermission.USERS_MANAGE,
+        BotPermission.CONFIG_EDIT,
+        BotPermission.COMMANDS_ADMIN,
+        BotPermission.HERMES_USE,
+        BotPermission.HOWTO_USE,
+        BotPermission.CHANNELS_VIEW_ALL,
+        BotPermission.CHANNELS_SEND_ALL,
+        BotPermission.CHANNEL_ADMIN_ALL,
+        BotPermission.CHANNEL_MODE_ALL,
+        BotPermission.LOGS_READ_ALL);
+  }
+
+  private void rejectMcpAgentMutation(long id) {
+    boolean serviceUser = usersStore.findAll().stream()
+        .anyMatch(user -> Objects.equals(user.getId(), id)
+            && "mcp-agent".equalsIgnoreCase(user.getUsername()));
+    if (serviceUser) {
+      throw new IllegalArgumentException("The mcp-agent service user cannot be changed through user administration");
+    }
+  }
+
+  private void rejectMcpAgentUsername(String username) {
+    if (username != null && "mcp-agent".equalsIgnoreCase(username.trim())) {
+      throw new IllegalArgumentException("The mcp-agent service user cannot be changed through user administration");
+    }
   }
 
   private BotUserPrincipal toPrincipal(User user) {

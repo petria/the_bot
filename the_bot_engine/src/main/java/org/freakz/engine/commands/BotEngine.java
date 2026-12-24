@@ -4,6 +4,7 @@ import com.martiansoftware.jsap.IDMap;
 import com.martiansoftware.jsap.JSAPResult;
 import org.freakz.common.exception.InitializeFailedException;
 import org.freakz.common.model.engine.EngineRequest;
+import org.freakz.common.model.engine.mcp.McpAccessPolicy;
 import org.freakz.common.model.feed.Message;
 import org.freakz.common.model.feed.MessageSource;
 import org.freakz.common.model.botconfig.Channel;
@@ -11,6 +12,7 @@ import org.freakz.common.model.botconfig.TheBotConfig;
 import org.freakz.common.model.engine.aicommand.AiCommandDefinition;
 import org.freakz.common.model.users.User;
 import org.freakz.common.users.UserPermissions;
+import org.freakz.common.users.UsersJsonStore;
 import org.freakz.common.spring.rest.RestMessageSendClient;
 import org.freakz.engine.commands.ai.AiCommandHelpFormatter;
 import org.freakz.engine.commands.ai.AiCommandRegistryService;
@@ -168,6 +170,10 @@ public class BotEngine {
     return accessService.getUsersService();
   }
 
+  public AccessService getAccessService() {
+    return accessService;
+  }
+
   public IrcOperatorManagementService getIrcOperatorManagementService() {
     return ircOperatorManagementService;
   }
@@ -231,6 +237,54 @@ public class BotEngine {
       replyMessage += " WL: " + wholeLine;
     }
     return UserAndReply.builder().user(user).replyMessage(replyMessage).build();
+  }
+
+  public UserAndReply handleMcpCommand(EngineRequest request) throws Exception {
+    return handleMcpCommand(request, List.of(McpAccessPolicy.COMMAND));
+  }
+
+  public UserAndReply handleMcpCommand(EngineRequest request, List<String> scopes) throws Exception {
+    return handleMcpCommand(request, scopes, null);
+  }
+
+  public UserAndReply handleMcpCommand(EngineRequest request, List<String> scopes, String targetNetwork) throws Exception {
+    request.setBotConfig(configService.readBotConfig());
+    User user = resolveMcpUser(request, scopes, true);
+    if (targetNetwork != null && !targetNetwork.isBlank()) {
+      request.setNetwork(targetNetwork.trim());
+    }
+    String command = request.getCommand() == null ? "" : request.getCommand().trim();
+    if (!command.startsWith("!") && !isNamePrefixedCommand(command)) {
+      throw new IllegalArgumentException("MCP commands must use the !command form");
+    }
+    request.setCommand(command);
+    request.setUser(user);
+    String reply = parseAndExecute(request, user, false);
+    return UserAndReply.builder().user(user).replyMessage(reply).build();
+  }
+
+  public User resolveMcpUser(EngineRequest request, List<String> scopes, boolean command) {
+    if (request == null || !"BOT_MCP_CLIENT".equals(request.getNetwork())) {
+      throw new SecurityException("MCP requests must use the MCP client network identity");
+    }
+    java.util.Set<String> normalizedScopes = McpAccessPolicy.requireScopes(scopes);
+    String requiredScope = command ? McpAccessPolicy.COMMAND : McpAccessPolicy.READ;
+    if (!McpAccessPolicy.hasScope(normalizedScopes, requiredScope)) {
+      throw new SecurityException("MCP token scope does not allow this operation");
+    }
+    User user = accessService.getUser(request);
+    if (user == null || user.getId() == null || user.getId() == 0L
+        || !"mcp-agent".equals(user.getUsername())) {
+      throw new SecurityException("MCP command identity could not be resolved");
+    }
+    User scopedUser = UsersJsonStore.copyUser(user);
+    scopedUser.setPermissions(McpAccessPolicy.permissionsFor(normalizedScopes));
+    return scopedUser;
+  }
+
+  private boolean isMcpRequest(EngineRequest request) {
+    return request != null && ("mcp".equalsIgnoreCase(request.getChatProtocol())
+        || "BOT_MCP_CLIENT".equals(request.getNetwork()));
   }
 
   /**
@@ -372,6 +426,9 @@ public class BotEngine {
       return null;
     }
     if (resolvedCommand.command().isAiCommand()) {
+      if (isMcpRequest(request)) {
+        return "AI commands are not available through direct MCP command execution";
+      }
       return executeAiCommand(request, user, args, resolvedCommand.command(), sendProcessingIndicator).reply();
     }
 
@@ -386,6 +443,9 @@ public class BotEngine {
           && !UserPermissions.has(user, requiredPermission)
           && !isAnonymousAiCommandAllowed(abstractCmd, request, user)) {
         log.debug("User lacks required command permission: {}", requiredPermission);
+        if (isMcpRequest(request)) {
+          return "Permission denied for MCP command: " + requiredPermission;
+        }
         return null;
       }
 
@@ -512,6 +572,10 @@ public class BotEngine {
   }
 
   private String sendReplyMessageInternal(EngineRequest request, String reply) {
+
+    if (isMcpRequest(request)) {
+      return reply;
+    }
 
     if (mobileNotificationPublisher != null) {
       mobileNotificationPublisher.publishReply(request, reply);

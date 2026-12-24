@@ -386,6 +386,10 @@ public class UsersJsonStore {
       if (current.matches(lastModified, size)) {
         return current.users();
       }
+      if (size == 0 || Files.readString(usersFile).isBlank()) {
+        snapshot = Snapshot.empty();
+        return snapshot.users();
+      }
 
       UserValuesJsonContainer container = jsonMapper.readValue(usersFile.toFile(), UserValuesJsonContainer.class);
       List<User> loadedUsers = new ArrayList<>();

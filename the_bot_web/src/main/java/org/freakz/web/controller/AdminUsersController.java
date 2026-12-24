@@ -209,7 +209,7 @@ public class AdminUsersController {
       List<String> permissions,
       boolean reserved) {
 
-    static AdminUserResponse from(User user) {
+    public static AdminUserResponse from(User user) {
       return new AdminUserResponse(
           user.getId(),
           user.getUsername(),
