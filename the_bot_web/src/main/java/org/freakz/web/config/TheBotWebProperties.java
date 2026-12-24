@@ -22,6 +22,11 @@ public class TheBotWebProperties {
   private long mobileRefreshTokenDays = 30;
   private boolean mobileFcmEnabled = false;
   private String mobileFcmCredentialsFile = "";
+  private String mcpTokensFile = "runtime/data/mcp-tokens.json";
+  private String mcpAuditFile = "runtime/data/mcp-audit.jsonl";
+  private long mcpTokenTtlDays = 30;
+  private String mcpAllowedOrigins = "";
+  private String mcpAllowedHosts = "";
 
   public String getUsersFile() {
     return usersFile;
@@ -123,4 +128,14 @@ public class TheBotWebProperties {
   public void setMobileFcmEnabled(boolean mobileFcmEnabled) { this.mobileFcmEnabled = mobileFcmEnabled; }
   public String getMobileFcmCredentialsFile() { return mobileFcmCredentialsFile; }
   public void setMobileFcmCredentialsFile(String mobileFcmCredentialsFile) { this.mobileFcmCredentialsFile = mobileFcmCredentialsFile; }
+  public String getMcpTokensFile() { return mcpTokensFile; }
+  public void setMcpTokensFile(String mcpTokensFile) { this.mcpTokensFile = mcpTokensFile; }
+  public String getMcpAuditFile() { return mcpAuditFile; }
+  public void setMcpAuditFile(String mcpAuditFile) { this.mcpAuditFile = mcpAuditFile; }
+  public long getMcpTokenTtlDays() { return mcpTokenTtlDays; }
+  public void setMcpTokenTtlDays(long mcpTokenTtlDays) { this.mcpTokenTtlDays = mcpTokenTtlDays; }
+  public String getMcpAllowedOrigins() { return mcpAllowedOrigins; }
+  public void setMcpAllowedOrigins(String mcpAllowedOrigins) { this.mcpAllowedOrigins = mcpAllowedOrigins; }
+  public String getMcpAllowedHosts() { return mcpAllowedHosts; }
+  public void setMcpAllowedHosts(String mcpAllowedHosts) { this.mcpAllowedHosts = mcpAllowedHosts; }
 }

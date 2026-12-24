@@ -435,6 +435,77 @@ class UsersJsonUserDetailsServiceTest {
         .containsExactly("unknown", "admin", "pete");
   }
 
+  @Test
+  void createsServiceUserForAnEmptyUsersFile() throws Exception {
+    Path usersFile = tempDir.resolve("empty-users.json");
+    Files.writeString(usersFile, "  \n");
+    UsersJsonUserDetailsService service = serviceFor(usersFile);
+
+    User agent = service.ensureMcpAgent();
+
+    assertThat(agent.getId()).isPositive();
+    assertThat(agent.getPassword()).isEmpty();
+    assertThat(service.findByUsername("unknown")).isPresent();
+    assertThat(service.findByUsername("mcp-agent")).isPresent();
+  }
+
+  @Test
+  void rejectsInvalidServiceUserAndProtectsItFromAdministration() throws Exception {
+    Path usersFile = tempDir.resolve("service-users.json");
+    Files.writeString(usersFile, """
+        {
+          "data_values": [
+            {"id": 0, "username": "unknown", "password": "hash", "permissions": []},
+            {"id": 3, "username": "admin", "password": "hash", "permissions": ["*"]},
+            {"id": 4, "username": "mcp-agent", "password": "", "permissions": []}
+          ]
+        }
+        """);
+    UsersJsonUserDetailsService service = serviceFor(usersFile);
+
+    assertThatThrownBy(() -> service.deleteUser(4L))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("mcp-agent");
+    assertThatThrownBy(() -> service.resetUserPassword(4L,
+        new UsersJsonUserDetailsService.AdminPasswordReset("new-password")))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("mcp-agent");
+
+    Files.writeString(usersFile, """
+        {
+          "data_values": [
+            {"id": 0, "username": "mcp-agent", "password": "", "permissions": []}
+          ]
+        }
+        """);
+    UsersJsonUserDetailsService invalidService = serviceFor(usersFile);
+    assertThatThrownBy(invalidService::ensureMcpAgent)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("nonzero id");
+  }
+
+  @Test
+  void serviceUserCannotBeRelinkedOrGivenAProfileAndHasExactPermissions() throws Exception {
+    Path usersFile = tempDir.resolve("service-user-permissions.json");
+    Files.writeString(usersFile, """
+        {
+          "data_values": [
+            {"id": 0, "username": "unknown", "password": "hash", "permissions": []},
+            {"id": 4, "username": "mcp-agent", "password": "", "permissions": ["*"]}
+          ]
+        }
+        """);
+    UsersJsonUserDetailsService service = serviceFor(usersFile);
+
+    User agent = service.ensureMcpAgent();
+    assertThat(agent.getPermissions()).doesNotContain(BotPermission.ALL);
+    assertThatThrownBy(() -> service.updateProfile("mcp-agent",
+        new UsersJsonUserDetailsService.ProfileUpdate("Changed", null, null, null, null, null)))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> service.unlinkChatIdentity(4L, "irc"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
   private UsersJsonUserDetailsService serviceFor(Path usersFile) {
     TheBotWebProperties properties = new TheBotWebProperties();
     properties.setUsersFile(usersFile.toString());

@@ -38,6 +38,7 @@ public class AccessService {
         case "BOT_CLI_CLIENT":
         case "BOT_WEB_CONSOLE":
         case "BOT_MOBILE_CLIENT":
+        case "BOT_MCP_CLIENT":
           if (Objects.equals(request.getFromSender(), user.getUsername())) {
             foundUser = user;
           }

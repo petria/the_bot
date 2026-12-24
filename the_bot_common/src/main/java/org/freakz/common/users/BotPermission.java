@@ -18,6 +18,8 @@ public final class BotPermission {
   public static final String CHANNELS_SEND_PREFIX = "channels.send.";
   public static final String CHANNEL_ADMIN_PREFIX = "channel.admin.";
   public static final String CHANNEL_MODE_PREFIX = "channel.mode.";
+  public static final String CHANNEL_ADMIN_ALL = "channel.admin.all";
+  public static final String CHANNEL_MODE_ALL = "channel.mode.all";
   public static final String CHANNELS_VIEW_IRC = "channels.view.irc";
   public static final String CHANNELS_SEND_IRC = "channels.send.irc";
   public static final String CHANNELS_VIEW_DISCORD = "channels.view.discord";
@@ -52,6 +54,8 @@ public final class BotPermission {
       CHANNELS_SEND_TELEGRAM,
       CHANNELS_VIEW_WHATSAPP,
       CHANNELS_SEND_WHATSAPP,
+      CHANNEL_ADMIN_ALL,
+      CHANNEL_MODE_ALL,
       LOGS_READ_CURRENT_CHAT,
       LOGS_READ_CURRENT_CHANNEL,
       LOGS_READ_CURRENT_USER_DM,

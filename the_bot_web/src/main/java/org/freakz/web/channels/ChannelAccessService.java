@@ -39,11 +39,13 @@ public class ChannelAccessService {
   }
 
   public boolean canAdmin(BotUserPrincipal principal, String connectionType, String echoToAlias) {
-    return has(principal, adminPermission(connectionType, echoToAlias));
+    return has(principal, BotPermission.CHANNEL_ADMIN_ALL)
+        || has(principal, adminPermission(connectionType, echoToAlias));
   }
 
   public boolean canMode(BotUserPrincipal principal, String connectionType, String echoToAlias) {
-    return has(principal, modePermission(connectionType, echoToAlias));
+    return has(principal, BotPermission.CHANNEL_MODE_ALL)
+        || has(principal, modePermission(connectionType, echoToAlias));
   }
 
   public boolean hasAnyChannelView(BotUserPrincipal principal) {

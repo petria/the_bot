@@ -5,6 +5,8 @@ import org.freakz.common.model.stats.LiveCountsSnapshot;
 
 import org.freakz.common.model.engine.EngineRequest;
 import org.freakz.common.model.engine.EngineResponse;
+import org.freakz.common.model.engine.mcp.McpCommandRequest;
+import org.freakz.common.model.engine.mcp.McpToolRequest;
 import org.freakz.common.model.engine.aicommand.AiCommandConfigResponse;
 import org.freakz.common.model.engine.commands.GetCommandsResponse;
 import org.freakz.common.model.engine.console.ConsoleEventsResponse;
@@ -120,6 +122,14 @@ public class RestEngineClient {
       log.error("Error sending handleEngineRequest message: {}", e.getMessage());
       return ResponseEntity.internalServerError().body(new EngineResponse());
     }
+  }
+
+  public ResponseEntity<EngineResponse> executeMcpCommand(McpCommandRequest request) {
+    return restTemplate.postForEntity(baseUrl + "/internal/mcp/command", request, EngineResponse.class);
+  }
+
+  public ResponseEntity<String> executeMcpTool(McpToolRequest request) {
+    return restTemplate.postForEntity(baseUrl + "/internal/mcp/tools", request, String.class);
   }
 
   public ResponseEntity<Void> reloadUsers() {
