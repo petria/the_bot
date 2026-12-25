@@ -174,6 +174,15 @@ class MediaCaptureServiceTest {
   }
 
   @Test
+  void documentAnnouncementIncludesSanitizedCaption() {
+    Message message = MediaCaptureService.capturedLinkMessage(new BotConnection(BotConnectionType.IRC_CONNECTION),
+        "irc-id", "#test", "mcp-agent", "document", " My notes\nsecond line ",
+        "https://bot.test/m/abc12", null);
+    assertThat(message.getMessage()).isEqualTo(
+        "[ mcp-agent :: document :: My notes second line :: https://bot.test/m/abc12 ]");
+  }
+
+  @Test
   void ircSourceUsesRequestedFormatAndNoThreadMetadata() {
     Message message = MediaCaptureService.capturedLinkMessage(new BotConnection(BotConnectionType.IRC_CONNECTION),
         "irc-id", "#test", "Alice", "image", " \n\t ", "https://bot.test/m/abc12",

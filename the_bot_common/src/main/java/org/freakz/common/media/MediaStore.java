@@ -274,6 +274,9 @@ public class MediaStore {
     if (value.equals("audio/mpeg") || value.equals("audio/mp4") || value.equals("audio/ogg") || value.equals("audio/opus") || value.equals("audio/wav") || value.equals("audio/webm")) {
       return value;
     }
+    if (value.equals("text/plain")) {
+      return value;
+    }
     if (value.equals("application/pdf")) {
       return value;
     }
@@ -334,7 +337,7 @@ public class MediaStore {
     if (normalized.startsWith("audio/")) {
       return "audio";
     }
-    if (normalized.equals("application/pdf")) {
+    if (normalized.equals("application/pdf") || normalized.equals("text/plain")) {
       return "document";
     }
     return "media";
@@ -480,6 +483,7 @@ public class MediaStore {
       case "audio/wav" -> ".wav";
       case "audio/webm" -> ".webm";
       case "application/pdf" -> ".pdf";
+      case "text/plain" -> ".txt";
       default -> ".jpg";
     };
   }

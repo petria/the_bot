@@ -49,6 +49,7 @@ public class McpToolExecutor {
   private final AdminAiCommandConfigService aiCommandConfigService;
   private final SystemController systemController;
   private final JsonMapper jsonMapper;
+  private final McpMediaService mediaService;
 
   public McpToolExecutor(
       McpToolCatalog catalog,
@@ -60,7 +61,8 @@ public class McpToolExecutor {
       AdminConnectionConfigService connectionConfigService,
       AdminAiCommandConfigService aiCommandConfigService,
       SystemController systemController,
-      JsonMapper jsonMapper) {
+      JsonMapper jsonMapper,
+      McpMediaService mediaService) {
     this.catalog = catalog;
     this.audit = audit;
     this.engineClient = engineClient;
@@ -71,6 +73,7 @@ public class McpToolExecutor {
     this.aiCommandConfigService = aiCommandConfigService;
     this.systemController = systemController;
     this.jsonMapper = jsonMapper;
+    this.mediaService = mediaService;
   }
 
   public String execute(String toolName, Map<String, Object> arguments, McpAgent agent) {
@@ -114,6 +117,7 @@ public class McpToolExecutor {
           case "bot.hermes.backends.update" -> json(requiredBody(engineClient.updateHermesBackendConfig(
               convert(args, HermesBackendConfigUpdateRequest.class)
                   .withRequestedBy(McpTokenService.AGENT_USERNAME))));
+          case "bot.media.text.create" -> json(mediaService.createText(args, agent));
           case "bot.media.get" -> json(requiredBody(engineClient.getMediaStorageSettings()));
           case "bot.media.update" -> json(requiredBody(engineClient.updateMediaStorageSettings(
               convert(args, MediaStorageUpdateRequest.class))));

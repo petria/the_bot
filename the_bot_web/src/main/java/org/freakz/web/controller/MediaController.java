@@ -54,7 +54,9 @@ public class MediaController {
         return PublicLinkErrorResponse.notFound();
       }
       return ResponseEntity.ok()
-          .contentType(MediaType.parseMediaType(result.record().getContentType()))
+          .contentType("text/plain".equals(result.record().getContentType())
+              ? new MediaType("text", "plain", java.nio.charset.StandardCharsets.UTF_8)
+              : MediaType.parseMediaType(result.record().getContentType()))
           .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
               .filename(result.record().getOriginalFileName(), java.nio.charset.StandardCharsets.UTF_8)
               .build().toString())

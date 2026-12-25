@@ -229,7 +229,7 @@ public class MediaCaptureService {
   static Message capturedLinkMessage(BotConnection connection, String channelId, String channelName,
       String sender, String mediaType, String caption, String publicUrl, ReplyContext replyContext) {
     boolean irc = connection != null && connection.getType() == BotConnectionType.IRC_CONNECTION;
-    String captionText = "image".equals(mediaType) && caption != null
+    String captionText = ("image".equals(mediaType) || "document".equals(mediaType)) && caption != null
         ? caption.replaceAll("[\\p{Cntrl}\\p{Zl}\\p{Zp}]+", " ").strip()
         : "";
     String captionField = captionText.isBlank() ? "" : captionText + " :: ";
