@@ -99,6 +99,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
+      - name: Test node context deployment configuration
+        run: python3 scripts/ci/test_node_context_deploy.py
+
       - name: Set up JDK 26
         uses: actions/setup-java@v5
         with:
@@ -713,6 +716,11 @@ jobs:
             WEB_IMAGE_TAG="${WEB_IMAGE_TAG:-$DEFAULT_IMAGE_TAG}"
             WHATSAPP_IMAGE_TAG="${WHATSAPP_IMAGE_TAG:-$DEFAULT_IMAGE_TAG}"
             HOKAN_NODE_CONTEXT_SECRET="${CI_HOKAN_NODE_CONTEXT_SECRET:-${HOKAN_NODE_CONTEXT_SECRET:-}}"
+            if [ -z "$HOKAN_NODE_CONTEXT_SECRET" ]; then
+              HOKAN_NODE_CONTEXT_SECRET="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+            fi
+            test -n "$HOKAN_NODE_CONTEXT_SECRET"
+            export HOKAN_NODE_CONTEXT_SECRET
             DEFAULT_HERMES_CHAT_PORT=8663
             DEFAULT_HERMES_AI_COMMAND_PORT=8665
             BRANCH_HERMES_CHAT_BASE_URL="$CI_HERMES_DEVELOP_CHAT_BASE_URL"
@@ -793,6 +801,8 @@ jobs:
             chmod 600 "$FIREBASE_SERVICE_ACCOUNT_HOST_PATH"
             chown "$PUID:$PGID" "$FIREBASE_SERVICE_ACCOUNT_HOST_PATH"
 
+            touch .env
+            chmod 600 .env
             {
               echo "SPRING_PROFILES_ACTIVE=$SPRING_PROFILES_ACTIVE"
               echo "HOKAN_RUNTIME_PROFILE=$HOKAN_RUNTIME_PROFILE"
@@ -917,8 +927,11 @@ jobs:
 
             if [ "$ENGINE_CHANGED" = "true" ]; then
               docker compose -p "$COMPOSE_PROJECT_NAME" $COMPOSE_ARGS pull bot-engine
-              docker compose -p "$COMPOSE_PROJECT_NAME" $COMPOSE_ARGS up -d bot-engine
             fi
+
+            # Reconcile the engine when deployment configuration changes, including its context secret.
+            docker compose -p "$COMPOSE_PROJECT_NAME" $COMPOSE_ARGS up -d bot-engine
+            docker exec "$THE_BOT_ENGINE_CONTAINER_NAME" sh -c 'test -n "$HOKAN_NODE_CONTEXT_SECRET"'
 
             if [ "$IO_CHANGED" = "true" ]; then
               docker compose -p "$COMPOSE_PROJECT_NAME" $COMPOSE_ARGS pull bot-io
