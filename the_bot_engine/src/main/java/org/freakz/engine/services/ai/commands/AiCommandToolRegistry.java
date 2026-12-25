@@ -8,6 +8,8 @@ import org.freakz.common.model.dto.DataValuesModel;
 import org.freakz.common.model.engine.EngineRequest;
 import org.freakz.common.model.users.User;
 import org.freakz.common.model.users.UserChatIdentity;
+import org.freakz.common.users.BotPermission;
+import org.freakz.common.users.UserPermissions;
 import org.freakz.engine.commands.util.WeatherUtils;
 import org.freakz.engine.data.service.DataValuesService;
 import org.freakz.engine.data.service.UsersService;
@@ -88,8 +90,8 @@ public class AiCommandToolRegistry {
     return switch (toolName == null ? "" : toolName.trim()) {
       case "weather.current" -> weatherCurrent(arguments);
       case "weather.compare" -> weatherCompare(arguments);
-      case "users.search" -> usersSearch(arguments);
-      case "users.get" -> usersGet(arguments);
+      case "users.search" -> usersSearch(arguments, request);
+      case "users.get" -> usersGet(arguments, request);
       case "dataValues.query" -> dataValuesQuery(arguments);
       case "dataValues.aggregate" -> dataValuesAggregate(arguments);
       case "dataValues.stats" -> dataValuesStats(arguments);
@@ -271,16 +273,17 @@ public class AiCommandToolRegistry {
     return longest;
   }
 
-  private String usersSearch(JsonNode args) {
+  private String usersSearch(JsonNode args, EngineRequest request) {
     String query = text(args, "query").toLowerCase(Locale.ROOT);
     int limit = limit(args);
+    boolean includeSensitive = canAccessSensitiveUserData(request);
     ArrayNode users = jsonMapper.createArrayNode();
     for (User user : allUsers().stream()
-        .filter(user -> matchesUser(user, query))
+        .filter(user -> matchesUser(user, query, includeSensitive))
         .sorted(Comparator.comparing(user -> nullSafe(user.getUsername()), String.CASE_INSENSITIVE_ORDER))
         .limit(limit)
         .toList()) {
-      users.add(userSummary(user));
+      users.add(userSummary(user, includeSensitive));
     }
     ObjectNode out = jsonMapper.createObjectNode();
     out.put("tool", "users.search");
@@ -290,15 +293,16 @@ public class AiCommandToolRegistry {
     return out.toString();
   }
 
-  private String usersGet(JsonNode args) {
+  private String usersGet(JsonNode args, EngineRequest request) {
     String username = text(args, "username");
     long id = args == null ? -1 : args.path("id").asLong(-1);
+    boolean includeSensitive = canAccessSensitiveUserData(request);
     for (User user : allUsers()) {
       if (id >= 0 && user.getId() != null && user.getId() == id) {
-        return userSummaryResponse(user).toString();
+        return userSummaryResponse(user, includeSensitive).toString();
       }
       if (!username.isBlank() && username.equalsIgnoreCase(nullSafe(user.getUsername()))) {
-        return userSummaryResponse(user).toString();
+        return userSummaryResponse(user, includeSensitive).toString();
       }
     }
     return error("User not found");
@@ -495,12 +499,16 @@ public class AiCommandToolRegistry {
         .toList();
   }
 
-  private boolean matchesUser(User user, String query) {
+  private boolean matchesUser(User user, String query, boolean includeSensitive) {
     if (query == null || query.isBlank()) {
       return true;
     }
-    if (contains(user.getUsername(), query) || contains(user.getName(), query) || contains(user.getEmail(), query)) {
+    if (contains(user.getUsername(), query) || contains(user.getName(), query)
+        || (includeSensitive && contains(user.getEmail(), query))) {
       return true;
+    }
+    if (!includeSensitive) {
+      return false;
     }
     if (user.getChatIdentities() == null) {
       return false;
@@ -511,33 +519,43 @@ public class AiCommandToolRegistry {
             || contains(identity.getDisplayName(), query));
   }
 
-  private ObjectNode userSummaryResponse(User user) {
+  private ObjectNode userSummaryResponse(User user, boolean includeSensitive) {
     ObjectNode out = jsonMapper.createObjectNode();
     out.put("tool", "users.get");
-    out.set("user", userSummary(user));
+    out.set("user", userSummary(user, includeSensitive));
     return out;
   }
 
-  private ObjectNode userSummary(User user) {
+  private ObjectNode userSummary(User user, boolean includeSensitive) {
     ObjectNode out = jsonMapper.createObjectNode();
     out.put("id", user.getId());
     out.put("username", user.getUsername());
     out.put("name", user.getName());
-    out.put("email", user.getEmail());
-    ArrayNode identities = jsonMapper.createArrayNode();
-    if (user.getChatIdentities() != null) {
-      for (UserChatIdentity identity : user.getChatIdentities()) {
-        ObjectNode node = jsonMapper.createObjectNode();
-        node.put("connectionType", identity.getConnectionType());
-        node.put("network", identity.getNetwork());
-        node.put("userId", identity.getUserId());
-        node.put("username", identity.getUsername());
-        node.put("displayName", identity.getDisplayName());
-        identities.add(node);
+    if (includeSensitive) {
+      out.put("email", user.getEmail());
+      ArrayNode identities = jsonMapper.createArrayNode();
+      if (user.getChatIdentities() != null) {
+        for (UserChatIdentity identity : user.getChatIdentities()) {
+          ObjectNode node = jsonMapper.createObjectNode();
+          node.put("connectionType", identity.getConnectionType());
+          node.put("network", identity.getNetwork());
+          node.put("userId", identity.getUserId());
+          node.put("username", identity.getUsername());
+          node.put("displayName", identity.getDisplayName());
+          identities.add(node);
+        }
       }
+      out.set("chatIdentities", identities);
     }
-    out.set("chatIdentities", identities);
     return out;
+  }
+
+  private boolean canAccessSensitiveUserData(EngineRequest request) {
+    if (request == null || (!"mcp".equalsIgnoreCase(request.getChatProtocol())
+        && !"BOT_MCP_CLIENT".equals(request.getNetwork()))) {
+      return true;
+    }
+    return UserPermissions.has(request.getUser(), BotPermission.WEB_ADMIN);
   }
 
   private ObjectNode dataValue(DataValues value) {

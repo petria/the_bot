@@ -31,7 +31,12 @@ public class McpToolSpecifications {
     return new McpStatelessServerFeatures.SyncToolSpecification(tool, (context, request) -> {
       try {
         McpAgent agent = authorization.requireAgent(context);
-        String result = executor.execute(definition.name(), request.arguments(), agent);
+        String idempotencyKey = null;
+        if (request.meta() != null
+            && request.meta().get("idempotencyKey") instanceof String value) {
+          idempotencyKey = value;
+        }
+        String result = executor.execute(definition.name(), request.arguments(), agent, idempotencyKey);
         return McpSchema.CallToolResult.builder()
             .addTextContent(result)
             .isError(false)

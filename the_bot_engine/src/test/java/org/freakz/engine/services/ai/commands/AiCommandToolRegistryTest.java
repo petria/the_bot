@@ -1,6 +1,10 @@
 package org.freakz.engine.services.ai.commands;
 
+import org.freakz.common.model.dto.DataNodeBase;
 import org.freakz.common.model.engine.EngineRequest;
+import org.freakz.common.model.users.User;
+import org.freakz.common.model.users.UserChatIdentity;
+import org.freakz.common.users.BotPermission;
 import org.freakz.engine.data.service.DataValuesService;
 import org.freakz.engine.data.service.UsersService;
 import org.freakz.engine.dto.CmpWeatherResponse;
@@ -27,6 +31,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -192,6 +197,77 @@ class AiCommandToolRegistryTest {
     assertThat(result.path("fallbackFrom").asString()).isEqualTo("logs.search");
     assertThat(result.path("fallbackReason").asString()).isEqualTo("missing search terms");
     assertThat(result.path("result").path("content").asString()).isEqualTo("one\ntwo");
+  }
+
+  @Test
+  void mcpReadUserProjectionOmitsSensitiveFieldsAfterTargetNetworkChange() throws Exception {
+    AiCommandToolRegistry registry = registryWithUsers(usersService(sensitiveUser()));
+    EngineRequest request = EngineRequest.builder()
+        .network("IRCNet")
+        .chatProtocol("mcp")
+        .user(User.builder().username("mcp-agent").permissions(List.of()).build())
+        .build();
+
+    JsonNode getResult = jsonMapper.readTree(registry.execute("users.get",
+        jsonMapper.readTree("{\"username\":\"alice\"}"), request));
+    assertThat(getResult.path("user").path("username").asString()).isEqualTo("alice");
+    assertThat(getResult.path("user").has("email")).isFalse();
+    assertThat(getResult.path("user").has("chatIdentities")).isFalse();
+
+    for (String query : List.of("private@example.test", "linked-nick")) {
+      JsonNode searchResult = jsonMapper.readTree(registry.execute("users.search",
+          jsonMapper.readTree("{\"query\":\"" + query + "\"}"), request));
+      assertThat(searchResult.path("users")).hasSize(0);
+    }
+  }
+
+  @Test
+  void mcpAdminCanSearchSensitiveUserFields() throws Exception {
+    AiCommandToolRegistry registry = registryWithUsers(usersService(sensitiveUser()));
+    EngineRequest request = EngineRequest.builder()
+        .network("IRCNet")
+        .chatProtocol("mcp")
+        .user(User.builder().username("mcp-agent")
+            .permissions(List.of(BotPermission.WEB_ADMIN)).build())
+        .build();
+
+    JsonNode result = jsonMapper.readTree(registry.execute("users.search",
+        jsonMapper.readTree("{\"query\":\"private@example.test\"}"), request));
+
+    assertThat(result.path("users")).hasSize(1);
+    assertThat(result.path("users").get(0).path("email").asString())
+        .isEqualTo("private@example.test");
+    assertThat(result.path("users").get(0).path("chatIdentities")).hasSize(1);
+  }
+
+  private AiCommandToolRegistry registryWithUsers(UsersService usersService) {
+    ObjectProvider<WeatherAPIService> weatherProvider = mock(ObjectProvider.class);
+    return new AiCommandToolRegistry(
+        weatherProvider,
+        usersService,
+        mock(DataValuesService.class),
+        mock(ChatLogAccessService.class),
+        mock(HokanContextTokenService.class),
+        jsonMapper,
+        mock(ImageAnalysisToolService.class));
+  }
+
+  private UsersService usersService(User user) {
+    UsersService usersService = mock(UsersService.class);
+    doReturn(List.<DataNodeBase>of(user)).when(usersService).findAll();
+    return usersService;
+  }
+
+  private User sensitiveUser() {
+    User user = User.builder()
+        .username("alice")
+        .name("Alice")
+        .email("private@example.test")
+        .chatIdentities(List.of(new UserChatIdentity(
+            "IRC", "IRCNet", "linked-id", "linked-nick", "Linked Person", null, null, null)))
+        .build();
+    user.setId(42L);
+    return user;
   }
 
   @SuppressWarnings("unchecked")

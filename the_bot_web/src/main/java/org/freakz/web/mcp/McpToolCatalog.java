@@ -18,9 +18,9 @@ public class McpToolCatalog {
             schema(props("locations", array(), "location", string(), "verbose", bool(), "feelsLike", bool(), "astronomy", bool()))),
         tool("weather.compare", "Compare weather forecasts for at least two locations.", McpTokenScope.READ,
             schema(props("locations", array(), "sort", string()), "locations")),
-        tool("users.search", "Search bot users by name, username, email, or linked identity.", McpTokenScope.READ,
+        tool("users.search", "Search bot users by name or username. ADMIN tokens can also search email and linked identities.", McpTokenScope.READ,
             schema(props("query", string(), "limit", integer()))),
-        tool("users.get", "Get one bot user by username or numeric id.", McpTokenScope.READ,
+        tool("users.get", "Get one bot user by username or numeric id. ADMIN tokens can also see email and linked identities.", McpTokenScope.READ,
             schema(props("username", string(), "id", integer()))),
         tool("dataValues.query", "Query stored bot data values.", McpTokenScope.READ,
             schema(props("channel", string(), "network", string(), "key", string(), "nick", string(), "limit", integer()),
@@ -113,7 +113,10 @@ public class McpToolCatalog {
 
   private static McpToolDefinition tool(
       String name, String description, McpTokenScope scope, Map<String, Object> schema) {
-    return new McpToolDefinition(name, description, scope, schema);
+    String effectiveDescription = scope == McpTokenScope.READ
+        ? description
+        : description + " Requires _meta.idempotencyKey for safe retries.";
+    return new McpToolDefinition(name, effectiveDescription, scope, schema);
   }
 
   private static Map<String, Object> schema(Map<String, Object> properties, String... required) {

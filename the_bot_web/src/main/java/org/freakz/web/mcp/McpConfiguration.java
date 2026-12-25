@@ -14,4 +14,9 @@ public class McpConfiguration {
   public McpTokenStore mcpTokenStore(TheBotWebProperties properties, JsonMapper jsonMapper) {
     return new McpTokenStore(Path.of(properties.getMcpTokensFile()), jsonMapper);
   }
+
+  @Bean
+  public McpActionStore mcpActionStore(TheBotWebProperties properties, JsonMapper jsonMapper) {
+    return new McpActionStore(Path.of(properties.getMcpActionsFile()), jsonMapper);
+  }
 }

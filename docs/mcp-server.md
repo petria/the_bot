@@ -64,12 +64,15 @@ DELETE /api/web/admin/mcp-tokens/{id}
 
 | Laajuus | Sallitut toiminnot |
 | --- | --- |
-| `READ` | Luku-työkalut, AI-työkalut, live-top-laskurit ja lukutilat |
-| `COMMAND` | `READ`-toiminnot sekä komennot, viestit ja ilmoitussäännöt |
-| `ADMIN` | Kaikki toiminnot, mukaan lukien käyttäjät, konfiguraatio, kanavat, Hermes ja media |
+| `READ` | Luku-työkalut, AI-työkalut, live-top-laskurit, lukutilat ja julkisten kanavien lokit |
+| `COMMAND` | `READ`-toiminnot sekä komennot, viestit, ilmoitussäännöt ja julkisten kanavien lokit |
+| `ADMIN` | Kaikki toiminnot, mukaan lukien yksityiset lokit, käyttäjät, konfiguraatio, kanavat, Hermes ja media |
 
 `COMMAND` sisältää `READ`-oikeudet. `ADMIN` sisältää kaikki oikeudet. Oletus on
 `READ`, jos scopes-kenttä on tyhjä. `fullControl: true` luo tokenin kaikilla laajuuksilla.
+
+`READ`- ja `COMMAND`-tokenit eivät voi lukea yksityisten chat-lokien sisältöä.
+Yksityiset lokit, sähköpostiosoitteet ja liitetyt chat-identiteetit vaativat `ADMIN`-laajuuden.
 
 Suositus on antaa agentille vain tarvittavat laajuudet. Erityisesti `ADMIN`-token ei ole
 tarpeen pelkkään top-laskurien lukemiseen.
@@ -80,6 +83,7 @@ tarpeen pelkkään top-laskurien lukemiseen.
 | --- | --- | --- |
 | `THE_BOT_WEB_MCP_TOKENS_FILE` | `runtime/data/mcp-tokens.json` | Token-tiivisteiden tiedosto |
 | `THE_BOT_WEB_MCP_AUDIT_FILE` | `runtime/data/mcp-audit.jsonl` | MCP-audit-loki |
+| `THE_BOT_WEB_MCP_ACTIONS_FILE` | `runtime/data/mcp-actions.json` | Idempotenssin tilat ja tallennetut tulokset |
 | `THE_BOT_WEB_MCP_TOKEN_TTL_DAYS` | `30` | Uusien tokenien voimassaoloaika päivissä |
 | `THE_BOT_WEB_MCP_ALLOWED_ORIGINS` | tyhjä | Sallitut Origin-arvot pilkuilla erotettuna |
 | `THE_BOT_WEB_MCP_ALLOWED_HOSTS` | tyhjä | Sallitut Host-arvot pilkuilla erotettuna |
@@ -91,6 +95,8 @@ Oletuksena palvelin hyväksyy paikalliset Host- ja same-origin-pyynnöt sekä
 `THE_BOT_WEB_PUBLIC_BASE_URL`-osoitteen. Etäagentille määritä sen käyttämä Host-nimi
 `THE_BOT_WEB_MCP_ALLOWED_HOSTS`-muuttujassa. Selaimessa käytettävälle MCP-asiakkaalle
 määritä myös täsmälliset Origin-arvot `THE_BOT_WEB_MCP_ALLOWED_ORIGINS`-muuttujassa.
+Oletusarvoinen same-origin-tarkistus vertailee isäntänimen lisäksi tehokkaan portin.
+Oletusportit `80` ja `443` normalisoidaan.
 
 Esimerkki Compose-ympäristöstä:
 
@@ -98,6 +104,7 @@ Esimerkki Compose-ympäristöstä:
 environment:
   - THE_BOT_WEB_MCP_ALLOWED_HOSTS=bot.example.test
   - THE_BOT_WEB_MCP_ALLOWED_ORIGINS=https://bot.example.test
+  - THE_BOT_WEB_MCP_ACTIONS_FILE=/runtime/data/mcp-actions.json
   - THE_BOT_WEB_MCP_TOKEN_TTL_DAYS=30
 ```
 
@@ -139,6 +146,36 @@ Esimerkki top-laskurin hakemisesta:
 `topCounts.list` palauttaa kaikki tunnetut live-top-laskurit annetulle verkolle.
 `topCounts.get` palauttaa yhden laskurin. Molemmat vaativat `READ`-laajuuden.
 
+## Idempotenssi ja audit
+
+`COMMAND`- ja `ADMIN`-työkalut vaativat `_meta.idempotencyKey`-kentän. Avain on
+token- ja työkalukohtainen ja enintään 200 merkkiä pitkä. Samalla avaimella ei voi käyttää eri argumentteja.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "method": "tools/call",
+  "params": {
+    "name": "bot.message.send",
+    "arguments": {
+      "message": "hello",
+      "echoToAlias": "#channel"
+    },
+    "_meta": {
+      "idempotencyKey": "unique-request-key"
+    }
+  }
+}
+```
+
+Onnistunut suoritus tallennetaan `THE_BOT_WEB_MCP_ACTIONS_FILE`-tiedostoon.
+Uusintapyyntö palauttaa tallennetun vastauksen eikä suorita toimintoa uudelleen.
+Kesken oleva suoritus estää uusinnan, jotta mahdollinen sivuvaikutus ei toistu.
+Audit-kirjauksen epäonnistuminen ei tee onnistuneesta lähetyksestä uudelleen yritettävää virhettä.
+Tallennetuista vastauksista poistetaan salaisuuskentät ja ei-admin-vastauksista käyttäjän
+sähköpostiosoitteet sekä liitetyt identiteetit.
+
 ## Työkalujen kattavuus
 
 Palvelin tarjoaa 41 työkalua:
@@ -175,6 +212,7 @@ tehtävät oikeustarkistukset.
 - Käyttäjähallinnan MCP-vastaukset käyttävät samaa turvallista DTO-projektiota kuin
   web-admin, eivät sisäistä salasana- tai tiivistekenttää.
 - Audit-loki sisältää tokenin tunnisteen, työkalun nimen ja lopputuloksen.
+- Idempotenssitilat säilytetään atomisesti ja tiedosto on owner-only-tiedosto POSIX-järjestelmissä.
 
 Etäkäytössä käytä HTTPS-yhteyttä ja rajoita pääsy tokenin haltijoille. Älä julkaise
 MCP-palvelinta ilman autentikointia.
@@ -195,7 +233,11 @@ mvn -B -pl the_bot_engine -am \
   -Dsurefire.failIfNoSpecifiedTests=false test
 
 mvn -B -pl the_bot_web -am \
-  -Dtest=McpServerIntegrationTest,McpAuthorizationTest,McpTokenServiceTest,McpRequestValidatorTest,AdminMcpTokensControllerTest \
+  -Dtest=McpServerIntegrationTest,McpAuthorizationTest,McpTokenServiceTest,McpToolExecutorTest,McpRequestValidatorTest,AdminMcpTokensControllerTest \
+  -Dsurefire.failIfNoSpecifiedTests=false test
+
+mvn -B -pl the_bot_engine -am \
+  -Dtest=AiCommandToolRegistryTest,ImageAnalysisToolServiceTest,ChatLogAccessServiceTest \
   -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
@@ -207,8 +249,9 @@ npm test
 npm run build
 ```
 
-Testit kattavat tokenien tallennuksen, laajuudet, revokauksen, Host- ja Origin-
-tarkistukset, MCP-discovery-suodatuksen, engine-kutsut ja top-laskurien datan.
+Testit kattavat tokenien tallennuksen ja kilpailevan revokauksen, laajuudet,
+julkisten ja yksityisten lokien oikeudet, käyttäjäprojektion, kuvien koko- ja
+mitatarkistukset, Host- ja Origin-portit, idempotenssin sekä audit-virheet.
 
 ## Tekstitiedoston luonti
 

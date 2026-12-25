@@ -16,8 +16,12 @@ class McpAccessPolicyTest {
 
     assertThat(McpAccessPolicy.hasScope(List.of(McpAccessPolicy.COMMAND), McpAccessPolicy.READ)).isTrue();
     assertThat(McpAccessPolicy.hasScope(List.of(McpAccessPolicy.COMMAND), McpAccessPolicy.COMMAND)).isTrue();
-    assertThat(permissions).contains(BotPermission.CHANNELS_SEND_ALL);
+    assertThat(permissions).contains(
+        BotPermission.CHANNELS_SEND_ALL,
+        BotPermission.LOGS_READ_ALL_PUBLIC_CHANNELS);
     assertThat(permissions).doesNotContain(
+        BotPermission.LOGS_READ_ALL,
+        BotPermission.LOGS_READ_ALL_PRIVATE_CHATS,
         BotPermission.COMMANDS_ADMIN,
         BotPermission.WEB_ADMIN,
         BotPermission.USERS_MANAGE,
@@ -33,6 +37,7 @@ class McpAccessPolicyTest {
     assertThat(McpAccessPolicy.hasScope(List.of(McpAccessPolicy.ADMIN), McpAccessPolicy.READ)).isTrue();
     assertThat(McpAccessPolicy.hasScope(List.of(McpAccessPolicy.ADMIN), McpAccessPolicy.COMMAND)).isTrue();
     assertThat(permissions).contains(
+        BotPermission.LOGS_READ_ALL,
         BotPermission.COMMANDS_ADMIN,
         BotPermission.WEB_ADMIN,
         BotPermission.USERS_MANAGE,

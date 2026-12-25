@@ -32,16 +32,27 @@ public class McpRequestValidator {
       host = request.getServerName() + (request.getServerPort() == 80 ? "" : ":" + request.getServerPort());
     }
     String origin = request.getHeader("Origin");
-    validate(host, origin, request.getServerName(), request.getScheme());
+    validate(host, origin, request.getScheme(), request.getServerPort());
   }
 
   public void validateHeaders(Map<String, List<String>> headers) {
     String host = first(headers, "host");
     String origin = first(headers, "origin");
-    validate(host, origin, null, null);
+    validate(host, origin, originScheme(origin), null);
   }
 
-  private void validate(String host, String origin, String serverName, String scheme) {
+  private static String originScheme(String origin) {
+    if (origin == null || origin.isBlank()) {
+      return null;
+    }
+    try {
+      return URI.create(origin.trim()).getScheme();
+    } catch (RuntimeException e) {
+      return null;
+    }
+  }
+
+  private void validate(String host, String origin, String scheme, Integer serverPort) {
     if (host == null || host.isBlank()) {
       throw new IllegalArgumentException("Missing Host header");
     }
@@ -68,10 +79,7 @@ public class McpRequestValidator {
       return;
     }
     try {
-      URI uri = URI.create(origin.trim());
-      String originHost = uri.getHost();
-      if (originHost == null || !matchesHost(host, Set.of(originHost))
-          || (scheme != null && !scheme.equalsIgnoreCase(uri.getScheme()))) {
+      if (!matchesOrigin(host, origin, scheme, serverPort)) {
         throw new IllegalArgumentException("Untrusted MCP origin");
       }
     } catch (IllegalArgumentException e) {
@@ -165,11 +173,15 @@ public class McpRequestValidator {
     }
     try {
       URI uri = URI.create(value);
-      if (uri.getHost() == null) {
+      if (uri.getHost() == null || uri.getScheme() == null) {
         return null;
       }
-      int port = uri.getPort();
-      return (uri.getScheme() + "://" + uri.getHost() + (port < 0 ? "" : ":" + port))
+      int port = effectivePort(uri.getPort(), uri.getScheme());
+      String host = uri.getHost().toLowerCase(Locale.ROOT);
+      if (host.contains(":") && !host.startsWith("[")) {
+        host = "[" + host + "]";
+      }
+      return (uri.getScheme().toLowerCase(Locale.ROOT) + "://" + host + (port < 0 ? "" : ":" + port))
           .toLowerCase(Locale.ROOT);
     } catch (RuntimeException e) {
       return null;
@@ -182,6 +194,91 @@ public class McpRequestValidator {
       throw new IllegalArgumentException("Untrusted MCP origin");
     }
     return normalized;
+  }
+
+  private static boolean matchesOrigin(String host, String origin, String scheme, Integer serverPort) {
+    try {
+      URI uri = URI.create(origin.trim());
+      if (uri.getHost() == null || uri.getScheme() == null
+          || (scheme != null && !scheme.equalsIgnoreCase(uri.getScheme()))) {
+        return false;
+      }
+      Authority requestAuthority = parseHost(host, scheme, serverPort);
+      Authority originAuthority = new Authority(
+          hostName(uri.getHost()),
+          effectivePort(uri.getPort(), uri.getScheme()));
+      return requestAuthority.host().equals(originAuthority.host())
+          && requestAuthority.port() == originAuthority.port();
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  private static Authority parseHost(String value, String scheme, Integer serverPort) {
+    String normalized = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+    String host;
+    int port = -1;
+    if (normalized.startsWith("[")) {
+      int closingBracket = normalized.indexOf(']');
+      if (closingBracket < 0) {
+        throw new IllegalArgumentException("Invalid host");
+      }
+      host = normalized.substring(1, closingBracket);
+      String remainder = normalized.substring(closingBracket + 1);
+      if (!remainder.isEmpty()) {
+        if (!remainder.startsWith(":")) {
+          throw new IllegalArgumentException("Invalid host");
+        }
+        port = parsePort(remainder.substring(1));
+      }
+    } else {
+      int firstColon = normalized.indexOf(':');
+      int lastColon = normalized.lastIndexOf(':');
+      if (firstColon >= 0 && firstColon == lastColon) {
+        host = normalized.substring(0, firstColon);
+        port = parsePort(normalized.substring(firstColon + 1));
+      } else {
+        host = normalized;
+      }
+    }
+    if (host.isBlank()) {
+      throw new IllegalArgumentException("Invalid host");
+    }
+    if (port < 0) {
+      port = serverPort != null ? serverPort : defaultPort(scheme == null ? "http" : scheme);
+    }
+    if (port < 1 || port > 65_535) {
+      throw new IllegalArgumentException("Invalid host port");
+    }
+    return new Authority(host, port);
+  }
+
+  private static int parsePort(String value) {
+    if (value.isBlank() || !value.chars().allMatch(Character::isDigit)) {
+      throw new IllegalArgumentException("Invalid host port");
+    }
+    try {
+      return Integer.parseInt(value);
+    } catch (NumberFormatException e) {
+      throw new IllegalArgumentException("Invalid host port", e);
+    }
+  }
+
+  private static int effectivePort(int port, String scheme) {
+    return port >= 0 ? port : defaultPort(scheme);
+  }
+
+  private static int defaultPort(String scheme) {
+    if ("http".equalsIgnoreCase(scheme)) {
+      return 80;
+    }
+    if ("https".equalsIgnoreCase(scheme)) {
+      return 443;
+    }
+    return -1;
+  }
+
+  private record Authority(String host, int port) {
   }
 
   private static String first(Map<String, List<String>> headers, String name) {

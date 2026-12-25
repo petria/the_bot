@@ -98,20 +98,12 @@ public class McpTokenService {
     }
     String hash = sha256(rawToken.trim());
     long now = clock.millis();
-    for (McpTokenRecord record : store.findAll()) {
-      if (!MessageDigest.isEqual(hash.getBytes(StandardCharsets.UTF_8),
-          record.tokenHash().getBytes(StandardCharsets.UTF_8))) {
-        continue;
-      }
-      if (!record.isActive(now)) {
-        return null;
-      }
-      ensureAgentUser();
-      McpTokenRecord used = record.withLastUsedAt(now);
-      store.save(used);
-      return new McpAgent(used.id(), used.scopes(), permissionsFor(used.scopes()));
+    McpTokenRecord used = store.updateLastUsedIfActive(hash, now);
+    if (used == null) {
+      return null;
     }
-    return null;
+    ensureAgentUser();
+    return new McpAgent(used.id(), used.scopes(), permissionsFor(used.scopes()));
   }
 
   public List<McpTokenInfo> list() {
@@ -119,9 +111,10 @@ public class McpTokenService {
   }
 
   public McpTokenRecord revoke(String id) {
-    McpTokenRecord record = require(id);
-    McpTokenRecord revoked = record.withRevokedAt(clock.millis());
-    store.save(revoked);
+    McpTokenRecord revoked = store.updateRevoked(id, clock.millis());
+    if (revoked == null) {
+      throw new IllegalArgumentException("MCP token not found");
+    }
     audit.record("token.revoked", id, null, "success", null);
     return revoked;
   }

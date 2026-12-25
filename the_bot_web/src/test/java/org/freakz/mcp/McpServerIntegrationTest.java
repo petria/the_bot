@@ -68,6 +68,7 @@ class McpServerIntegrationTest {
   static void mcpFiles(DynamicPropertyRegistry registry) {
     registry.add("the-bot-web.mcp.tokens-file", () -> tempDir.resolve("tokens.json").toString());
     registry.add("the-bot-web.mcp.audit-file", () -> tempDir.resolve("audit.jsonl").toString());
+    registry.add("the-bot-web.mcp.actions-file", () -> tempDir.resolve("actions.json").toString());
   }
 
   @LocalServerPort
@@ -143,6 +144,18 @@ class McpServerIntegrationTest {
   }
 
   @Test
+  void mutatingCallRequiresIdempotencyMetadataBeforeExecution() throws Exception {
+    McpTokenService.CreatedToken command = tokenService.create("command", Set.of(McpTokenScope.COMMAND));
+
+    HttpResponse<String> response = post(command.rawToken(), request("tools/call",
+        "{\"name\":\"bot.message.send\",\"arguments\":{\"message\":\"hello\",\"echoToAlias\":\"#channel\"}}"));
+
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(mapper.readTree(response.body()).path("result").path("isError").asBoolean()).isTrue();
+    verifyNoInteractions(messageSendClient);
+  }
+
+  @Test
   void forwardsAuthenticatedScopesToInternalEngineRequests() throws Exception {
     McpTokenService.CreatedToken reader = tokenService.create("reader", Set.of(McpTokenScope.READ));
     McpTokenService.CreatedToken command = tokenService.create("command", Set.of(McpTokenScope.COMMAND));
@@ -151,7 +164,7 @@ class McpServerIntegrationTest {
     when(engineClient.executeMcpTool(any())).thenReturn(ResponseEntity.ok("{\"ok\":true}"));
 
     HttpResponse<String> commandResponse = post(command.rawToken(), request("tools/call",
-        "{\"name\":\"bot.command.execute\",\"arguments\":{\"command\":\"!ping\"}}"));
+        "{\"name\":\"bot.command.execute\",\"arguments\":{\"command\":\"!ping\"},\"_meta\":{\"idempotencyKey\":\"command-ping\"}}"));
     HttpResponse<String> toolResponse = post(reader.rawToken(), request("tools/call",
         "{\"name\":\"weather.current\",\"arguments\":{\"locations\":[\"Turku\"]}}"));
 
@@ -179,7 +192,7 @@ class McpServerIntegrationTest {
     when(usersService.deleteUser(9L)).thenReturn(user);
 
     HttpResponse<String> response = post(admin.rawToken(), request("tools/call",
-        "{\"name\":\"bot.users.delete\",\"arguments\":{\"id\":9}}"));
+        "{\"name\":\"bot.users.delete\",\"arguments\":{\"id\":9},\"_meta\":{\"idempotencyKey\":\"delete-user-9\"}}"));
 
     assertThat(response.statusCode()).isEqualTo(200);
     assertThat(mapper.readTree(response.body()).path("result").path("isError").asBoolean()).isFalse();
@@ -194,7 +207,7 @@ class McpServerIntegrationTest {
     assertThat(toolNames(post(writer.rawToken(), request("tools/list")).body())).contains("bot.media.text.create");
     when(mediaService.createText(any(), any())).thenReturn(new McpMediaService.TextResult(
         "https://bot.test/m/test", Instant.now(), "not_requested", null));
-    String params = "{\"name\":\"bot.media.text.create\",\"arguments\":{\"filename\":\"notes.txt\",\"text\":\"  hello  \"}}";
+    String params = "{\"name\":\"bot.media.text.create\",\"arguments\":{\"filename\":\"notes.txt\",\"text\":\"  hello  \"},\"_meta\":{\"idempotencyKey\":\"create-notes\"}}";
     var denied = post(reader.rawToken(), request("tools/call", params));
     assertThat(mapper.readTree(denied.body()).path("result").path("isError").asBoolean()).isTrue();
     verifyNoInteractions(mediaService);

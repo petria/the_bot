@@ -12,6 +12,11 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -78,6 +83,53 @@ class McpTokenServiceTest {
     McpTokenStore store = new McpTokenStore(tokensFile, JsonMapper.builder().build());
 
     assertThat(store.findAll()).isEmpty();
+  }
+
+  @Test
+  void concurrentAuthenticationCannotRestoreARevokedToken() throws Exception {
+    Clock clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
+    Path tokensFile = tempDir.resolve("race-tokens.json");
+    TheBotWebProperties properties = new TheBotWebProperties();
+    properties.setMcpTokensFile(tokensFile.toString());
+    properties.setMcpAuditFile(tempDir.resolve("race-audit.jsonl").toString());
+    JsonMapper mapper = JsonMapper.builder().build();
+    McpTokenStore firstStore = new McpTokenStore(tokensFile, mapper);
+    McpTokenStore secondStore = new McpTokenStore(tokensFile, mapper);
+    McpAuditService audit = new McpAuditService(mapper, properties.getMcpAuditFile());
+    McpTokenService firstService = new McpTokenService(firstStore, audit, properties, null, clock);
+    McpTokenService secondService = new McpTokenService(secondStore, audit, properties, null, clock);
+    McpTokenService.CreatedToken created = firstService.create("race", Set.of(McpTokenScope.READ));
+    ExecutorService executor = Executors.newFixedThreadPool(2);
+
+    try {
+      for (int iteration = 0; iteration < 20; iteration++) {
+        firstStore.save(created.record());
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        Future<?> authentication = executor.submit(() -> {
+          ready.countDown();
+          start.await();
+          secondService.authenticate(created.rawToken());
+          return null;
+        });
+        Future<?> revocation = executor.submit(() -> {
+          ready.countDown();
+          start.await();
+          secondService.revoke(created.record().id());
+          return null;
+        });
+
+        assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+        start.countDown();
+        authentication.get(5, TimeUnit.SECONDS);
+        revocation.get(5, TimeUnit.SECONDS);
+
+        assertThat(firstStore.findAll().getFirst().revokedAt()).isPositive();
+        assertThat(secondService.authenticate(created.rawToken())).isNull();
+      }
+    } finally {
+      executor.shutdownNow();
+    }
   }
 
   @Test
