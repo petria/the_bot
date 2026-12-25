@@ -18,6 +18,20 @@ class MediaStoreTest {
   java.nio.file.Path tempDir;
 
   @Test
+  void textFilesExpireAndUseTxtExtension() throws Exception {
+    Instant now = Instant.parse("2026-12-25T00:00:00Z");
+    var mapper = JsonMapper.builder().findAndAddModules().build();
+    var writer = new MediaStore(tempDir, mapper, Clock.fixed(now, ZoneOffset.UTC));
+    var created = writer.create("ää\n".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+        "text/plain", "notes.txt", Duration.ofDays(1), null);
+    var stored = writer.readPublicByShortCode(created.shortCode()).orElseThrow();
+    assertThat(stored.file().toString()).endsWith(".txt");
+    assertThat(Files.readString(stored.file())).isEqualTo("ää\n");
+    var expired = new MediaStore(tempDir, mapper, Clock.fixed(now.plusSeconds(86401), ZoneOffset.UTC));
+    assertThat(expired.readPublicByShortCode(created.shortCode())).isEmpty();
+  }
+
+  @Test
   void storesAndReadsMediaWithToken() throws Exception {
     MediaStore store = new MediaStore(tempDir, new JsonMapper());
 

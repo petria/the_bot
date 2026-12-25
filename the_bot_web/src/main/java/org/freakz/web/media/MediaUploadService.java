@@ -105,15 +105,47 @@ public class MediaUploadService {
       throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "The file exceeds the upload size limit.");
     }
 
-    MediaStoreCreated created;
     try {
       byte[] content = file.getBytes();
       String type = detectedMediaType(content, file.getContentType());
       if (type == null) {
         throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "This file is not a supported image, video, audio file, or PDF.");
       }
+      return saveAndAnnounce(principal, channel, content, type, file.getOriginalFilename(), caption, settings);
+    } catch (IOException e) {
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The file could not be saved.", e);
+    }
+  }
+
+  public UploadResult storeTextAndAnnounce(BotUserPrincipal principal, LiveChannelCatalogItem channel,
+      String filename, String text, String caption) {
+    if (filename == null || !filename.toLowerCase(java.util.Locale.ROOT).endsWith(".txt")) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A .txt filename is required.");
+    }
+    if (text == null || text.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Non-empty text is required.");
+    }
+    if (caption.length() > CAPTION_LIMIT) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Captions may be at most 1,000 characters.");
+    }
+    MediaStorageSettingsResponse settings = activeSettings();
+    if (!Boolean.TRUE.equals(settings.enabled())) {
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Media storage is disabled.");
+    }
+    byte[] content = text.getBytes(StandardCharsets.UTF_8);
+    if (content.length > maxFileSize(settings)) {
+      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "The file exceeds the upload size limit.");
+    }
+    return saveAndAnnounce(principal, channel, content, "text/plain", filename, caption, settings);
+  }
+
+  private UploadResult saveAndAnnounce(BotUserPrincipal principal, LiveChannelCatalogItem channel,
+      byte[] content, String type, String filename, String caption, MediaStorageSettingsResponse settings) {
+    String prefix = publicUrlPrefix(settings);
+    MediaStoreCreated created;
+    try {
       var store = new MediaStore(Path.of(settings.storageDir()), mapper);
-      created = store.create(content, type, file.getOriginalFilename(),
+      created = store.create(content, type, filename,
           Duration.ofDays(settings.retentionDays() == null ? 30 : settings.retentionDays()),
           new MediaStoreSource(channel == null ? "web" : ChannelPermissionUtil.connectionKey(channel.connectionType()),
               channel == null ? null : channel.network(), channel == null ? null : channel.echoToAlias(),
@@ -124,7 +156,7 @@ public class MediaUploadService {
       throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The file could not be saved.", e);
     }
 
-    String url = created.publicUrl(publicUrlPrefix(settings));
+    String url = created.publicUrl(prefix);
     String announcement = "not_requested";
     if (channel != null) {
       try {
@@ -162,7 +194,7 @@ public class MediaUploadService {
       case "video/webm" -> webmType(declaredType);
       default -> detected;
     };
-    return MediaStore.normalizeContentType(canonical, null);
+    return "text/plain".equals(canonical) ? null : MediaStore.normalizeContentType(canonical, null);
   }
 
   private String webmType(String declaredType) {

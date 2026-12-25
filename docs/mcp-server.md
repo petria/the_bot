@@ -141,7 +141,7 @@ Esimerkki top-laskurin hakemisesta:
 
 ## Työkalujen kattavuus
 
-Palvelin tarjoaa 40 työkalua:
+Palvelin tarjoaa 41 työkalua:
 
 - AI ja data: `weather.current`, `weather.compare`, `users.search`, `users.get`,
   `dataValues.query`, `dataValues.aggregate`, `dataValues.stats`, `logs.read`,
@@ -155,7 +155,7 @@ Palvelin tarjoaa 40 työkalua:
 - Konfiguraatio: `bot.config.get`, `bot.config.update`, `bot.config.apply`.
 - Hermes: `bot.hermes.get`, `bot.hermes.update`, `bot.hermes.fallback.update`,
   `bot.hermes.backends.update`.
-- Media: `bot.media.get`, `bot.media.update`.
+- Media: `bot.media.get`, `bot.media.update`, `bot.media.text.create`.
 - Dynaamiset AI-komennot: `bot.aiCommands.get`, `bot.aiCommands.update`,
   `bot.aiCommands.reload`.
 - Ilmoitukset: `bot.notifications.list`, `bot.notifications.create`,
@@ -209,3 +209,30 @@ npm run build
 
 Testit kattavat tokenien tallennuksen, laajuudet, revokauksen, Host- ja Origin-
 tarkistukset, MCP-discovery-suodatuksen, engine-kutsut ja top-laskurien datan.
+
+## Tekstitiedoston luonti
+
+`bot.media.text.create` vaatii `COMMAND`- tai `ADMIN`-laajuuden. Se tallentaa
+tekstin UTF-8-muodossa ja palauttaa julkisen linkin. Linkki näyttää tekstin
+selaimessa myös silloin, kun sisältö sisältää HTML-merkintöjä.
+
+```json
+{
+  "filename": "notes.txt",
+  "text": "Muistiinpanot\nToinen rivi",
+  "announceToChannel": "IRC-HOKANTHEBOT",
+  "caption": "Uudet muistiinpanot"
+}
+```
+
+`filename` ja `text` ovat pakollisia. Tiedostonimen on päätyttävä `.txt`-päätteeseen.
+Tekstin välilyönnit ja rivinvaihdot säilyvät. Työkalu käyttää mediavaraston
+nykyistä kokorajaa ja säilytysaikaa. Kuvatekstin raja on 1 000 merkkiä.
+Kanava annetaan konfiguroituna aliaksena. `announceToChannel` ja `caption`
+voi jättää pois, jolloin työkalu palauttaa vain tallennetun tiedoston linkin.
+
+Vastaus sisältää `url`, `expiresAt`, `announcement` ja `announceToChannel`.
+Ilmoituksen tila on `not_requested`, `sent` tai `failed`. `sent` tarkoittaa,
+että botin lähetysrajapinta hyväksyi ilmoituksen. Jos ilmoitus epäonnistuu,
+tiedosto ja linkki säilyvät. Lähetä palautettu linkki uudelleen työkalulla
+`bot.message.send`. Uusi `bot.media.text.create`-kutsu luo uuden tiedoston.

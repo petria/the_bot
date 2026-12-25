@@ -18,7 +18,7 @@ class McpAuthorizationTest {
 
   @Test
   void catalogContainsEveryExpectedToolExactlyOnce() {
-    assertThat(catalog.definitions()).hasSize(40);
+    assertThat(catalog.definitions()).hasSize(41);
     assertThat(catalog.definitions()).extracting(McpToolDefinition::name).doesNotHaveDuplicates();
     assertThat(catalog.find("topCounts.get")).isPresent();
     assertThat(catalog.find("bot.notifications.delete")).isPresent();

@@ -47,6 +47,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -89,6 +90,8 @@ class McpServerIntegrationTest {
   private AdminAiCommandConfigService aiCommandConfigService;
   @MockitoBean
   private SystemController systemController;
+  @MockitoBean
+  private McpMediaService mediaService;
 
   private final HttpClient client = HttpClient.newHttpClient();
   private final JsonMapper mapper = JsonMapper.builder().build();
@@ -181,6 +184,23 @@ class McpServerIntegrationTest {
     assertThat(response.statusCode()).isEqualTo(200);
     assertThat(mapper.readTree(response.body()).path("result").path("isError").asBoolean()).isFalse();
     assertThat(response.body()).contains("new-user").doesNotContain("password-hash");
+  }
+
+  @Test
+  void textCreationRequiresCommandScopeAndPreservesArguments() throws Exception {
+    var reader = tokenService.create("text-reader", Set.of(McpTokenScope.READ));
+    var writer = tokenService.create("text-writer", Set.of(McpTokenScope.COMMAND));
+    assertThat(toolNames(post(reader.rawToken(), request("tools/list")).body())).doesNotContain("bot.media.text.create");
+    assertThat(toolNames(post(writer.rawToken(), request("tools/list")).body())).contains("bot.media.text.create");
+    when(mediaService.createText(any(), any())).thenReturn(new McpMediaService.TextResult(
+        "https://bot.test/m/test", Instant.now(), "not_requested", null));
+    String params = "{\"name\":\"bot.media.text.create\",\"arguments\":{\"filename\":\"notes.txt\",\"text\":\"  hello  \"}}";
+    var denied = post(reader.rawToken(), request("tools/call", params));
+    assertThat(mapper.readTree(denied.body()).path("result").path("isError").asBoolean()).isTrue();
+    verifyNoInteractions(mediaService);
+    var response = post(writer.rawToken(), request("tools/call", params));
+    assertThat(mapper.readTree(response.body()).path("result").path("isError").asBoolean()).isFalse();
+    verify(mediaService).createText(eq(java.util.Map.of("filename", "notes.txt", "text", "  hello  ")), any());
   }
 
   private String request(String method) {
