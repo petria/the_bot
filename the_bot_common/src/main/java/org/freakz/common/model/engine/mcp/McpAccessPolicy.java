@@ -64,7 +64,7 @@ public final class McpAccessPolicy {
     if (hasScope(normalized, READ)) {
       permissions.add(BotPermission.WEB_USER);
       permissions.add(BotPermission.CHANNELS_VIEW_ALL);
-      permissions.add(BotPermission.LOGS_READ_ALL);
+      permissions.add(BotPermission.LOGS_READ_ALL_PUBLIC_CHANNELS);
       permissions.add(BotPermission.HERMES_USE);
       permissions.add(BotPermission.HOWTO_USE);
     }
@@ -72,6 +72,7 @@ public final class McpAccessPolicy {
       permissions.add(BotPermission.CHANNELS_SEND_ALL);
     }
     if (normalized.contains(ADMIN)) {
+      permissions.add(BotPermission.LOGS_READ_ALL);
       permissions.add(BotPermission.WEB_ADMIN);
       permissions.add(BotPermission.USERS_MANAGE);
       permissions.add(BotPermission.CONFIG_EDIT);

@@ -24,6 +24,7 @@ public class TheBotWebProperties {
   private String mobileFcmCredentialsFile = "";
   private String mcpTokensFile = "runtime/data/mcp-tokens.json";
   private String mcpAuditFile = "runtime/data/mcp-audit.jsonl";
+  private String mcpActionsFile = "runtime/data/mcp-actions.json";
   private long mcpTokenTtlDays = 30;
   private String mcpAllowedOrigins = "";
   private String mcpAllowedHosts = "";
@@ -132,6 +133,8 @@ public class TheBotWebProperties {
   public void setMcpTokensFile(String mcpTokensFile) { this.mcpTokensFile = mcpTokensFile; }
   public String getMcpAuditFile() { return mcpAuditFile; }
   public void setMcpAuditFile(String mcpAuditFile) { this.mcpAuditFile = mcpAuditFile; }
+  public String getMcpActionsFile() { return mcpActionsFile; }
+  public void setMcpActionsFile(String mcpActionsFile) { this.mcpActionsFile = mcpActionsFile; }
   public long getMcpTokenTtlDays() { return mcpTokenTtlDays; }
   public void setMcpTokenTtlDays(long mcpTokenTtlDays) { this.mcpTokenTtlDays = mcpTokenTtlDays; }
   public String getMcpAllowedOrigins() { return mcpAllowedOrigins; }

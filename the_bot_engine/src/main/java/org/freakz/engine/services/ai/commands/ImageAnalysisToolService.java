@@ -11,8 +11,13 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -142,35 +147,87 @@ public class ImageAnalysisToolService {
           .followRedirects(HttpClient.Redirect.NEVER)
           .sslContext(sslContext)
           .build();
-      HttpResponse<byte[]> response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
-      int status = response.statusCode();
-      if (status >= 300 && status < 400) {
-        String location = response.headers().firstValue("location").orElse(null);
-        if (location == null || redirect == MAX_REDIRECTS) {
-          throw new IllegalArgumentException("too many image redirects");
+      HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+      try (InputStream body = response.body()) {
+        int status = response.statusCode();
+        if (status >= 300 && status < 400) {
+          String location = response.headers().firstValue("location").orElse(null);
+          if (location == null || redirect == MAX_REDIRECTS) {
+            throw new IllegalArgumentException("too many image redirects");
+          }
+          current = current.resolve(location);
+          if (sslContext != null && !"wwwi2.ymparisto.fi".equalsIgnoreCase(current.getHost())) {
+            throw new IllegalArgumentException("water image redirect is not allowed");
+          }
+          continue;
         }
-        current = current.resolve(location);
-        if (sslContext != null && !"wwwi2.ymparisto.fi".equalsIgnoreCase(current.getHost())) {
-          throw new IllegalArgumentException("water image redirect is not allowed");
+        if (status < 200 || status >= 300) {
+          throw new IllegalArgumentException("HTTP " + status);
         }
-        continue;
+        long contentLength = response.headers().firstValueAsLong("content-length").orElse(-1L);
+        if (contentLength > MAX_IMAGE_BYTES) {
+          throw new IllegalArgumentException("image exceeds the 5 MB limit");
+        }
+        byte[] bytes = readBounded(body);
+        if (bytes.length == 0) {
+          throw new IllegalArgumentException("image is empty");
+        }
+        String mediaType = normalizeImageType(response.headers().firstValue("content-type").orElse(null));
+        if (mediaType == null) {
+          throw new IllegalArgumentException("response is not a supported image");
+        }
+        validateImage(bytes);
+        return new ImageData(mediaType, "data:" + mediaType + ";base64," + Base64.getEncoder().encodeToString(bytes));
       }
-      if (status < 200 || status >= 300) {
-        throw new IllegalArgumentException("HTTP " + status);
-      }
-      byte[] bytes = response.body();
-      if (bytes.length == 0 || bytes.length > MAX_IMAGE_BYTES) {
-        throw new IllegalArgumentException("image exceeds the 5 MB limit");
-      }
-      String mediaType = normalizeImageType(response.headers().firstValue("content-type").orElse(null));
-      BufferedImage decoded = mediaType == null ? null : ImageIO.read(new ByteArrayInputStream(bytes));
-      if (decoded == null || decoded.getWidth() > 10_000 || decoded.getHeight() > 10_000
-          || (long) decoded.getWidth() * decoded.getHeight() > 40_000_000L) {
-        throw new IllegalArgumentException("response is not a supported image");
-      }
-      return new ImageData(mediaType, "data:" + mediaType + ";base64," + Base64.getEncoder().encodeToString(bytes));
     }
     throw new IllegalArgumentException("could not load image");
+  }
+
+  private byte[] readBounded(InputStream input) throws IOException {
+    ByteArrayOutputStream output = new ByteArrayOutputStream();
+    byte[] buffer = new byte[8192];
+    long total = 0L;
+    int read;
+    while ((read = input.read(buffer)) != -1) {
+      if (read == 0) {
+        continue;
+      }
+      if (read > MAX_IMAGE_BYTES - total) {
+        throw new IllegalArgumentException("image exceeds the 5 MB limit");
+      }
+      output.write(buffer, 0, read);
+      total += read;
+    }
+    return output.toByteArray();
+  }
+
+  private void validateImage(byte[] bytes) throws Exception {
+    try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+      if (input == null) {
+        throw new IllegalArgumentException("response is not a supported image");
+      }
+      var readers = ImageIO.getImageReaders(input);
+      if (!readers.hasNext()) {
+        throw new IllegalArgumentException("response is not a supported image");
+      }
+      ImageReader reader = readers.next();
+      try {
+        reader.setInput(input, true, true);
+        int width = reader.getWidth(0);
+        int height = reader.getHeight(0);
+        if (width <= 0 || height <= 0 || width > 10_000 || height > 10_000
+            || (long) width * height > 40_000_000L) {
+          throw new IllegalArgumentException("response is not a supported image");
+        }
+        BufferedImage decoded = reader.read(0);
+        if (decoded == null || decoded.getWidth() > 10_000 || decoded.getHeight() > 10_000
+            || (long) decoded.getWidth() * decoded.getHeight() > 40_000_000L) {
+          throw new IllegalArgumentException("response is not a supported image");
+        }
+      } finally {
+        reader.dispose();
+      }
+    }
   }
 
   private String normalizeImageType(String contentType) {

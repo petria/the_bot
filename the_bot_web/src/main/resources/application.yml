@@ -49,6 +49,7 @@ the-bot-web:
   mcp:
     tokens-file: ${THE_BOT_WEB_MCP_TOKENS_FILE:runtime/data/mcp-tokens.json}
     audit-file: ${THE_BOT_WEB_MCP_AUDIT_FILE:runtime/data/mcp-audit.jsonl}
+    actions-file: ${THE_BOT_WEB_MCP_ACTIONS_FILE:runtime/data/mcp-actions.json}
     token-ttl-days: ${THE_BOT_WEB_MCP_TOKEN_TTL_DAYS:30}
     allowed-origins: ${THE_BOT_WEB_MCP_ALLOWED_ORIGINS:}
     allowed-hosts: ${THE_BOT_WEB_MCP_ALLOWED_HOSTS:}

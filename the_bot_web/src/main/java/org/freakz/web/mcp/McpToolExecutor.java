@@ -23,17 +23,27 @@ import org.freakz.web.controller.SystemController;
 import org.freakz.web.security.UsersJsonUserDetailsService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 @Service
 public class McpToolExecutor {
 
+  private static final Logger log = LoggerFactory.getLogger(McpToolExecutor.class);
   private static final Set<String> AI_TOOLS = Set.of(
       "weather.current", "weather.compare", "users.search", "users.get",
       "dataValues.query", "dataValues.aggregate", "dataValues.stats",
@@ -50,6 +60,7 @@ public class McpToolExecutor {
   private final SystemController systemController;
   private final JsonMapper jsonMapper;
   private final McpMediaService mediaService;
+  private final McpActionStore actionStore;
 
   public McpToolExecutor(
       McpToolCatalog catalog,
@@ -62,7 +73,8 @@ public class McpToolExecutor {
       AdminAiCommandConfigService aiCommandConfigService,
       SystemController systemController,
       JsonMapper jsonMapper,
-      McpMediaService mediaService) {
+      McpMediaService mediaService,
+      McpActionStore actionStore) {
     this.catalog = catalog;
     this.audit = audit;
     this.engineClient = engineClient;
@@ -74,9 +86,15 @@ public class McpToolExecutor {
     this.systemController = systemController;
     this.jsonMapper = jsonMapper;
     this.mediaService = mediaService;
+    this.actionStore = actionStore;
   }
 
   public String execute(String toolName, Map<String, Object> arguments, McpAgent agent) {
+    return execute(toolName, arguments, agent, null);
+  }
+
+  public String execute(
+      String toolName, Map<String, Object> arguments, McpAgent agent, String idempotencyKey) {
     McpToolDefinition definition = catalog.find(toolName)
         .orElseThrow(() -> new IllegalArgumentException("Unknown MCP tool: " + toolName));
     if (!agent.hasScope(definition.requiredScope())) {
@@ -85,65 +103,157 @@ public class McpToolExecutor {
       throw new SecurityException("MCP token scope does not allow " + toolName);
     }
     Map<String, Object> args = arguments == null ? Map.of() : arguments;
+    if (requiresIdempotency(definition)) {
+      return executeMutating(definition, args, agent, idempotencyKey);
+    }
     try {
-      String result;
-      if (AI_TOOLS.contains(toolName)) {
-        result = aiTool(toolName, args, agent);
-      } else {
-        result = switch (toolName) {
-          case "bot.status" -> json(systemController.getStatus());
-          case "bot.commands.list" -> json(requiredBody(engineClient.getCommands()));
-          case "bot.connections.list" -> json(connectionManagerClient.getConnectionMapRequired());
-          case "bot.connections.activity" -> json(connectionManagerClient.getChannelActivityRequired());
-          case "topCounts.list" -> topCountsList(args);
-          case "topCounts.get" -> topCountGet(args);
-          case "bot.command.execute" -> commandExecute(args, agent);
-          case "bot.message.send" -> messageSend(args);
-          case "bot.channel.topic.set" -> channelTopic(args, agent);
-          case "bot.channel.mode.set" -> channelMode(args, agent);
-          case "bot.channel.settings.update" -> channelSettings(args);
-          case "bot.users.create" -> json(AdminUserResponse.from(usersService.createUser(
-              convert(args, UsersJsonUserDetailsService.AdminUserCreate.class))));
-          case "bot.users.update" -> userUpdate(args);
-          case "bot.users.delete" -> json(AdminUserResponse.from(usersService.deleteUser(requiredLong(args, "id"))));
-          case "bot.config.get" -> json(connectionConfigService.readConfig());
-          case "bot.config.update" -> json(connectionConfigService.saveConfig(configPayload(args)));
-          case "bot.config.apply" -> json(connectionConfigService.saveAndApplyConfig(configPayload(args)));
-          case "bot.hermes.get" -> json(requiredBody(engineClient.getHermesSettings()));
-          case "bot.hermes.update" -> json(requiredBody(engineClient.updateHermesSettings(
-              convert(args, HermesSettingsRequest.class))));
-          case "bot.hermes.fallback.update" -> json(requiredBody(engineClient.updateHermesFallback(
-              convert(args, HermesFallbackUpdateRequest.class))));
-          case "bot.hermes.backends.update" -> json(requiredBody(engineClient.updateHermesBackendConfig(
-              convert(args, HermesBackendConfigUpdateRequest.class)
-                  .withRequestedBy(McpTokenService.AGENT_USERNAME))));
-          case "bot.media.text.create" -> json(mediaService.createText(args, agent));
-          case "bot.media.get" -> json(requiredBody(engineClient.getMediaStorageSettings()));
-          case "bot.media.update" -> json(requiredBody(engineClient.updateMediaStorageSettings(
-              convert(args, MediaStorageUpdateRequest.class))));
-          case "bot.aiCommands.get" -> json(aiCommandConfigService.readConfig());
-          case "bot.aiCommands.update" -> json(aiCommandConfigService.saveConfig(aiCommandConfig(args)));
-          case "bot.aiCommands.reload" -> json(requiredBody(engineClient.reloadAiCommands()));
-          case "bot.notifications.list" -> json(requiredBody(
-              engineClient.getUserNotifyRules(McpTokenService.AGENT_USERNAME)));
-          case "bot.notifications.create" -> json(requiredBody(engineClient.createUserNotifyRule(
-              McpTokenService.AGENT_USERNAME, notificationRule(args))));
-          case "bot.notifications.update" -> json(requiredBody(engineClient.updateUserNotifyRule(
-              McpTokenService.AGENT_USERNAME, requiredText(args, "id"), notificationRule(args))));
-          case "bot.notifications.delete" -> {
-            requireSuccess(engineClient.deleteUserNotifyRule(
-                McpTokenService.AGENT_USERNAME, requiredText(args, "id")));
-            yield json(Map.of("deleted", requiredText(args, "id")));
-          }
-          default -> throw new IllegalArgumentException("Unsupported MCP tool: " + toolName);
-        };
-      }
+      String result = executeAction(toolName, args, agent);
       audit.record("tool.called", agent.tokenId(), toolName, "success", null);
       return result;
     } catch (RuntimeException e) {
       audit.record("tool.called", agent.tokenId(), toolName, "error", safeMessage(e));
       throw e;
     }
+  }
+
+  private boolean requiresIdempotency(McpToolDefinition definition) {
+    return definition.requiredScope() == McpTokenScope.COMMAND
+        || definition.requiredScope() == McpTokenScope.ADMIN;
+  }
+
+  private String executeMutating(
+      McpToolDefinition definition, Map<String, Object> args, McpAgent agent, String idempotencyKey) {
+    String toolName = definition.name();
+    String key = requireIdempotencyKey(idempotencyKey);
+    String fingerprint = fingerprint(toolName, args);
+    McpActionStore.BeginResult begin = actionStore.begin(agent.tokenId(), toolName, key, fingerprint);
+    if (!begin.created()) {
+      McpActionStore.ActionRecord existing = begin.record();
+      if (existing.state() == McpActionStore.State.COMPLETED) {
+        if (existing.error() != null) {
+          throw new IllegalStateException(existing.error());
+        }
+        return sanitizeActionResult(existing.result(), agent);
+      }
+      throw new IllegalStateException("MCP action is already in progress; reconcile it before retrying");
+    }
+
+    String result;
+    try {
+      result = executeAction(toolName, args, agent);
+    } catch (RuntimeException actionError) {
+      try {
+        actionStore.complete(agent.tokenId(), toolName, key, fingerprint, null, safeMessage(actionError));
+      } catch (RuntimeException completionError) {
+        completionError.addSuppressed(actionError);
+        throw new IllegalStateException(
+            "MCP action error could not be persisted; retry is blocked pending reconciliation", completionError);
+      }
+      recordAuditSafely("tool.called", agent.tokenId(), toolName, "error", safeMessage(actionError));
+      throw actionError;
+    }
+
+    McpActionStore.ActionRecord completed;
+    try {
+      completed = actionStore.complete(agent.tokenId(), toolName, key, fingerprint,
+          sanitizeActionResult(result, agent), null);
+    } catch (RuntimeException completionError) {
+      throw new IllegalStateException(
+          "MCP action result could not be persisted; retry is blocked pending reconciliation", completionError);
+    }
+    recordAuditSafely("tool.called", agent.tokenId(), toolName, "success", null);
+    return sanitizeActionResult(completed.result(), agent);
+  }
+
+  private String requireIdempotencyKey(String idempotencyKey) {
+    if (idempotencyKey == null || idempotencyKey.isBlank()) {
+      throw new IllegalArgumentException("MCP idempotency key is required for this tool");
+    }
+    String normalized = idempotencyKey.trim();
+    if (normalized.length() > 200) {
+      throw new IllegalArgumentException("MCP idempotency key must not exceed 200 characters");
+    }
+    return normalized;
+  }
+
+  private String fingerprint(String toolName, Map<String, Object> args) {
+    try {
+      return sha256(toolName + "\n" + jsonMapper.writeValueAsString(args));
+    } catch (RuntimeException e) {
+      throw new IllegalArgumentException("Could not fingerprint MCP action", e);
+    }
+  }
+
+  private static String sha256(String value) {
+    try {
+      byte[] digest = MessageDigest.getInstance("SHA-256")
+          .digest(value.getBytes(StandardCharsets.UTF_8));
+      return java.util.HexFormat.of().formatHex(digest);
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private void recordAuditSafely(
+      String event, String tokenId, String tool, String outcome, String detail) {
+    try {
+      audit.record(event, tokenId, tool, outcome, detail);
+    } catch (RuntimeException e) {
+      log.warn("Could not write MCP audit entry for tool " + tool + " with outcome " + outcome, e);
+    }
+  }
+
+  private String executeAction(String toolName, Map<String, Object> args, McpAgent agent) {
+    if (AI_TOOLS.contains(toolName)) {
+      return aiTool(toolName, args, agent);
+    }
+    return switch (toolName) {
+      case "bot.status" -> json(systemController.getStatus());
+      case "bot.commands.list" -> json(requiredBody(engineClient.getCommands()));
+      case "bot.connections.list" -> json(connectionManagerClient.getConnectionMapRequired());
+      case "bot.connections.activity" -> json(connectionManagerClient.getChannelActivityRequired());
+      case "topCounts.list" -> topCountsList(args);
+      case "topCounts.get" -> topCountGet(args);
+      case "bot.command.execute" -> commandExecute(args, agent);
+      case "bot.message.send" -> messageSend(args);
+      case "bot.channel.topic.set" -> channelTopic(args, agent);
+      case "bot.channel.mode.set" -> channelMode(args, agent);
+      case "bot.channel.settings.update" -> channelSettings(args);
+      case "bot.users.create" -> json(AdminUserResponse.from(usersService.createUser(
+          convert(args, UsersJsonUserDetailsService.AdminUserCreate.class))));
+      case "bot.users.update" -> userUpdate(args);
+      case "bot.users.delete" -> json(AdminUserResponse.from(usersService.deleteUser(requiredLong(args, "id"))));
+      case "bot.config.get" -> json(connectionConfigService.readConfig());
+      case "bot.config.update" -> json(connectionConfigService.saveConfig(configPayload(args)));
+      case "bot.config.apply" -> json(connectionConfigService.saveAndApplyConfig(configPayload(args)));
+      case "bot.hermes.get" -> json(requiredBody(engineClient.getHermesSettings()));
+      case "bot.hermes.update" -> json(requiredBody(engineClient.updateHermesSettings(
+          convert(args, HermesSettingsRequest.class))));
+      case "bot.hermes.fallback.update" -> json(requiredBody(engineClient.updateHermesFallback(
+          convert(args, HermesFallbackUpdateRequest.class))));
+      case "bot.hermes.backends.update" -> json(requiredBody(engineClient.updateHermesBackendConfig(
+          convert(args, HermesBackendConfigUpdateRequest.class)
+              .withRequestedBy(McpTokenService.AGENT_USERNAME))));
+      case "bot.media.text.create" -> json(mediaService.createText(args, agent));
+      case "bot.media.get" -> json(requiredBody(engineClient.getMediaStorageSettings()));
+      case "bot.media.update" -> json(requiredBody(engineClient.updateMediaStorageSettings(
+          convert(args, MediaStorageUpdateRequest.class))));
+      case "bot.aiCommands.get" -> json(aiCommandConfigService.readConfig());
+      case "bot.aiCommands.update" -> json(aiCommandConfigService.saveConfig(aiCommandConfig(args)));
+      case "bot.aiCommands.reload" -> json(requiredBody(engineClient.reloadAiCommands()));
+      case "bot.notifications.list" -> json(requiredBody(
+          engineClient.getUserNotifyRules(McpTokenService.AGENT_USERNAME)));
+      case "bot.notifications.create" -> json(requiredBody(engineClient.createUserNotifyRule(
+          McpTokenService.AGENT_USERNAME, notificationRule(args))));
+      case "bot.notifications.update" -> json(requiredBody(engineClient.updateUserNotifyRule(
+          McpTokenService.AGENT_USERNAME, requiredText(args, "id"), notificationRule(args))));
+      case "bot.notifications.delete" -> {
+        requireSuccess(engineClient.deleteUserNotifyRule(
+            McpTokenService.AGENT_USERNAME, requiredText(args, "id")));
+        yield json(Map.of("deleted", requiredText(args, "id")));
+      }
+      default -> throw new IllegalArgumentException("Unsupported MCP tool: " + toolName);
+    };
   }
 
   private String aiTool(String toolName, Map<String, Object> args, McpAgent agent) {
@@ -255,6 +365,64 @@ public class McpToolExecutor {
 
   private String json(Object value) {
     return jsonMapper.writeValueAsString(value);
+  }
+
+  private String sanitizeActionResult(String result, McpAgent agent) {
+    try {
+      JsonNode parsed = jsonMapper.readTree(result);
+      if (parsed == null) {
+        return jsonMapper.writeValueAsString(Map.of("message", "MCP action completed"));
+      }
+      return jsonMapper.writeValueAsString(sanitizeNode(parsed, agent.hasScope(McpTokenScope.ADMIN)));
+    } catch (RuntimeException e) {
+      return jsonMapper.writeValueAsString(Map.of("message", "MCP action completed"));
+    }
+  }
+
+  private JsonNode sanitizeNode(JsonNode node, boolean admin) {
+    if (node == null || node.isNull() || node.isValueNode()) {
+      return node;
+    }
+    if (node.isObject()) {
+      ObjectNode sanitized = jsonMapper.createObjectNode();
+      for (String field : node.propertyNames()) {
+        if (isSecretField(field) || !admin && isSensitiveUserField(field)) {
+          sanitized.put(field, "[redacted]");
+        } else {
+          sanitized.set(field, sanitizeNode(node.get(field), admin));
+        }
+      }
+      return sanitized;
+    }
+    if (node.isArray()) {
+      ArrayNode sanitized = jsonMapper.createArrayNode();
+      for (JsonNode item : node) {
+        sanitized.add(sanitizeNode(item, admin));
+      }
+      return sanitized;
+    }
+    return node;
+  }
+
+  private boolean isSecretField(String field) {
+    String normalized = field.toLowerCase(Locale.ROOT).replace("-", "").replace("_", "");
+    if (normalized.equals("tokenid")) {
+      return false;
+    }
+    return normalized.contains("password") || normalized.contains("token")
+        || normalized.contains("apikey") || normalized.contains("secret")
+        || normalized.contains("authorization") || normalized.contains("cookie")
+        || normalized.contains("privatekey") || normalized.contains("signingkey")
+        || normalized.contains("credential");
+  }
+
+  private boolean isSensitiveUserField(String field) {
+    String normalized = field.toLowerCase(Locale.ROOT).replace("-", "").replace("_", "");
+    return switch (normalized) {
+      case "email", "chatidentities", "ircnick", "telegramid", "discordid", "whatsappid",
+          "identitykey", "linkedat", "linkedby" -> true;
+      default -> false;
+    };
   }
 
   private <T> T requiredBody(ResponseEntity<T> response) {
