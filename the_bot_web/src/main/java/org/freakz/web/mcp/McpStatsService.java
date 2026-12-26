@@ -1,6 +1,8 @@
 package org.freakz.web.mcp;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -30,7 +32,8 @@ public class McpStatsService {
   private final McpTokenService tokenService;
   private final Clock clock;
 
-  public McpStatsService(JsonMapper mapper, McpTokenService tokenService,
+  @Autowired
+  public McpStatsService(@Qualifier("jsonMapper") JsonMapper mapper, McpTokenService tokenService,
       @Value("${the-bot-web.mcp.audit-file:runtime/data/mcp-audit.jsonl}") String auditFile) {
     this(Path.of(auditFile), mapper, tokenService, Clock.systemUTC());
   }
