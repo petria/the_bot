@@ -1,49 +1,50 @@
-# MCP-palvelin
+# MCP Server
 
-## Yleiskuva
+## Overview
 
-Bot-web tarjoaa Model Context Protocol -palvelimen osoitteessa `/mcp`.
-Palvelin käyttää stateless Streamable HTTP -liikennettä, joten MCP-asiakas ei tarvitse
-istuntoa tai erillistä MCP-palvelinprosessia. Botin nykyiset komennot, AI-työkalut,
-kanavatoiminnot ja live-top-laskurit ovat käytettävissä MCP-työkaluina.
+Bot-web provides a Model Context Protocol server at `/mcp`.
+The server uses stateless Streamable HTTP, so an MCP client does not need
+a session or a separate MCP server process. The bot's existing commands,
+AI tools, channel operations, and live top counters are available as MCP tools.
 
-Spring Boot ei itsessään sisällä MCP-palvelimen toteutusta. Toteutus käyttää virallista
-Spring AI -starteria `spring-ai-starter-mcp-server-webmvc`. Projekti käyttää Spring AI
-2.0.0 -versiota, joka vastaa Spring Boot 4.1.0 -riippuvuutta. Uudempi Spring AI 2.1.1
-vaatii Spring Boot 4.2.1 -version.
+Spring Boot does not include an MCP server implementation by itself. This
+implementation uses the official Spring AI starter
+`spring-ai-starter-mcp-server-webmvc`. The project uses Spring AI 2.0.0, which
+matches its Spring Boot 4.1.0 dependency. The newer Spring AI 2.1.1 requires
+Spring Boot 4.2.1.
 
-Viralliset lähteet
+Official sources:
 
 - https://docs.spring.io/spring-ai/reference/tutorials/mcp.html
 - https://docs.spring.io/spring-ai/reference/mcp/server/index.html
 - https://docs.spring.io/spring-ai/reference/mcp/server/stateless.html
 - https://repo1.maven.org/maven2/org/springframework/ai/spring-ai-starter-mcp-server-webmvc/maven-metadata.xml
 
-## Arkkitehtuuri
+## Architecture
 
-MCP-pyyntö kulkee seuraavasti:
+An MCP request follows these steps:
 
-1. Bot-web tarkistaa bearer-tokenin ja tokenin laajuudet.
-2. MCP-palvelin palauttaa vain tokenin sallimat työkalut `tools/list`-pyynnössä.
-3. AI-työkalut ohjataan olemassa olevaan `AiCommandToolRegistry`-toteutukseen bot-enginessä.
-4. Komennot ohjataan olemassa olevaan komentokäsittelyyn bot-enginessä.
-5. Live-top-laskurit haetaan `LiveCountEventService`-palvelusta bot-enginessä.
-6. Bot-web ja bot-engine keskustelevat olemassa olevalla sisäisellä API-tokenilla.
+1. Bot-web checks the bearer token and its scopes.
+2. The MCP server returns only the tools allowed by the token in `tools/list`.
+3. AI tools use the existing `AiCommandToolRegistry` in bot-engine.
+4. Commands use the existing command handler in bot-engine.
+5. Live top counters come from `LiveCountEventService` in bot-engine.
+6. Bot-web and bot-engine communicate through the existing internal API token.
 
-MCP:n `mcp-agent`-käyttäjä on erillinen palvelukäyttäjä. Sillä ei ole salasanaa, eikä sitä
-voi muokata tai liittää chat-identiteettejä tavallisessa käyttäjähallinnassa. Tokenin
-laajuudet muuttavat käyttäjän oikeudet pyynnön aikana.
+The MCP `mcp-agent` user is a separate service user. It has no password and
+cannot be edited or linked to chat identities through normal user management.
+Token scopes determine this user's permissions for each request.
 
-## Järjestelmänvalvojan esitiedot
+## Administrator prerequisites
 
-Tokenien luonti, kierto ja mitätöinti vaativat web-admin-oikeudet. Nämä toiminnot ovat
-olemassa osoitteessa `/api/web/admin/mcp-tokens`. Ne käyttävät tavallista web-kirjautumista
-ja CSRF-suojausta, eivät MCP-bearer-tokenia.
+Creating, rotating, and revoking tokens requires web administrator privileges.
+These operations are available at `/api/web/admin/mcp-tokens`. They use the
+normal web login and CSRF protection, not an MCP bearer token.
 
-Luonnin jälkeen raaka token palautetaan vain kerran. Tallenna se turvalliseen
-salasanojen hallintaan. Token-tiedostossa säilytetään vain SHA-256-tiiviste.
+After creation, the raw token is returned only once. Store it in a secure
+password manager. The token file stores only its SHA-256 hash.
 
-Esimerkki tokenin luontipyynnöstä kirjautuneelle admin-istunnolle:
+Example token creation request from an authenticated administrator session:
 
 ```http
 POST /api/web/admin/mcp-tokens
@@ -52,66 +53,68 @@ Content-Type: application/json
 {"name":"read-agent","scopes":["READ"]}
 ```
 
-Vastaus sisältää `token`-tiedot ja `rawToken`-kentän. Tokenin voi kiertää tai mitätöidä
-sen `id`-arvolla:
+The response contains the `token` details and a `rawToken` field. Rotate or
+revoke the token by its `id`:
 
 ```http
 POST /api/web/admin/mcp-tokens/{id}/rotate
 DELETE /api/web/admin/mcp-tokens/{id}
 ```
 
-## Laajuudet
+## Scopes
 
-| Laajuus | Sallitut toiminnot |
+| Scope | Allowed operations |
 | --- | --- |
-| `READ` | Luku-työkalut, AI-työkalut, live-top-laskurit, lukutilat ja julkisten kanavien lokit |
-| `COMMAND` | `READ`-toiminnot sekä komennot, viestit, ilmoitussäännöt ja julkisten kanavien lokit |
-| `ADMIN` | Kaikki toiminnot, mukaan lukien yksityiset lokit, käyttäjät, konfiguraatio, kanavat, Hermes ja media |
+| `READ` | Read tools, AI tools, live top counters, read-only status, and public channel logs |
+| `COMMAND` | `READ` operations plus commands, messages, notification rules, and public channel logs |
+| `ADMIN` | All operations, including private logs, users, configuration, channels, Hermes, and media |
 
-`COMMAND` sisältää `READ`-oikeudet. `ADMIN` sisältää kaikki oikeudet. Oletus on
-`READ`, jos scopes-kenttä on tyhjä. `fullControl: true` luo tokenin kaikilla laajuuksilla.
+`COMMAND` includes `READ` permissions. `ADMIN` includes all permissions. The
+default is `READ` if the `scopes` field is empty. `fullControl: true` creates a
+token with all scopes.
 
-`READ`- ja `COMMAND`-tokenit eivät voi lukea yksityisten chat-lokien sisältöä.
-Yksityiset lokit, sähköpostiosoitteet ja liitetyt chat-identiteetit vaativat `ADMIN`-laajuuden.
+`READ` and `COMMAND` tokens cannot read the contents of private chat logs.
+Private logs, email addresses, and linked chat identities require the `ADMIN`
+scope.
 
-Suositus on antaa agentille vain tarvittavat laajuudet. Erityisesti `ADMIN`-token ei ole
-tarpeen pelkkään top-laskurien lukemiseen.
+Give an agent only the scopes it needs. In particular, reading top counters
+does not require an `ADMIN` token.
 
-## Konfiguraatio
+## Configuration
 
-| Ympäristömuuttuja | Oletus | Kuvaus |
+| Environment variable | Default | Description |
 | --- | --- | --- |
-| `THE_BOT_WEB_MCP_TOKENS_FILE` | `runtime/data/mcp-tokens.json` | Token-tiivisteiden tiedosto |
-| `THE_BOT_WEB_MCP_AUDIT_FILE` | `runtime/data/mcp-audit.jsonl` | MCP-audit-loki |
-| `THE_BOT_WEB_MCP_ACTIONS_FILE` | `runtime/data/mcp-actions.json` | Idempotenssin tilat ja tallennetut tulokset |
-| `THE_BOT_WEB_MCP_TOKEN_TTL_DAYS` | `30` | Uusien tokenien voimassaoloaika päivissä |
-| `THE_BOT_WEB_MCP_ALLOWED_ORIGINS` | tyhjä | Sallitut Origin-arvot pilkuilla erotettuna |
-| `THE_BOT_WEB_MCP_ALLOWED_HOSTS` | tyhjä | Sallitut Host-arvot pilkuilla erotettuna |
+| `THE_BOT_WEB_MCP_TOKENS_FILE` | `runtime/data/mcp-tokens.json` | File containing token hashes |
+| `THE_BOT_WEB_MCP_AUDIT_FILE` | `runtime/data/mcp-audit.jsonl` | MCP audit log |
+| `THE_BOT_WEB_MCP_ACTIONS_FILE` | `runtime/data/mcp-actions.json` | Idempotency state and stored results |
+| `THE_BOT_WEB_MCP_TOKEN_TTL_DAYS` | `30` | Validity period for new tokens, in days |
+| `THE_BOT_WEB_MCP_ALLOWED_ORIGINS` | empty | Comma-separated allowed Origin values |
+| `THE_BOT_WEB_MCP_ALLOWED_HOSTS` | empty | Comma-separated allowed Host values |
 
-Docker Compose käyttää token- ja audit-tiedostoille `/runtime/data`-polkua. Koko
-`/runtime`-hakemisto on jo liitetty bot-web-säiliöön.
+Docker Compose uses `/runtime/data` for the token and audit files. The entire
+`/runtime` directory is already mounted in the bot-web container.
 
-Oletuksena palvelin hyväksyy paikalliset Host- ja same-origin-pyynnöt sekä
-`THE_BOT_WEB_PUBLIC_BASE_URL`-osoitteen. Etäagentille määritä sen käyttämä Host-nimi
-`THE_BOT_WEB_MCP_ALLOWED_HOSTS`-muuttujassa. Selaimessa käytettävälle MCP-asiakkaalle
-määritä myös täsmälliset Origin-arvot `THE_BOT_WEB_MCP_ALLOWED_ORIGINS`-muuttujassa.
-Oletusarvoinen same-origin-tarkistus vertailee isäntänimen lisäksi tehokkaan portin.
-Oletusportit `80` ja `443` normalisoidaan.
+By default, the server accepts local Host values, same-origin requests, and
+the address set by `THE_BOT_WEB_PUBLIC_BASE_URL`. For a remote agent, add the
+Host value it uses to `THE_BOT_WEB_MCP_ALLOWED_HOSTS`. For a browser-based MCP
+client, also add its exact Origin value to `THE_BOT_WEB_MCP_ALLOWED_ORIGINS`.
+The default same-origin check compares the effective port as well as the host
+name. Default ports `80` and `443` are normalized.
 
-Esimerkki Compose-ympäristöstä:
+Example Compose environment:
 
 ```yaml
 environment:
-  - THE_BOT_WEB_MCP_ALLOWED_HOSTS=bot.example.test
-  - THE_BOT_WEB_MCP_ALLOWED_ORIGINS=https://bot.example.test
+  - THE_BOT_WEB_MCP_ALLOWED_HOSTS=192.0.2.10
+  - THE_BOT_WEB_MCP_ALLOWED_ORIGINS=https://192.0.2.10
   - THE_BOT_WEB_MCP_ACTIONS_FILE=/runtime/data/mcp-actions.json
   - THE_BOT_WEB_MCP_TOKEN_TTL_DAYS=30
 ```
 
-## MCP-asiakkaan yhteys
+## MCP client connection
 
-Palvelimen URL on `/mcp`. Jokaisessa pyynnössä tarvitaan bearer-token ja MCP:n
-vaatimat Accept-otsakkeet:
+The MCP endpoint is `/mcp`. Every request needs a bearer token and the Accept
+headers required by MCP:
 
 ```http
 POST /mcp
@@ -120,13 +123,13 @@ Content-Type: application/json
 Accept: application/json, text/event-stream
 ```
 
-Esimerkki `tools/list`-pyynnöstä:
+Example `tools/list` request:
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}
 ```
 
-Esimerkki top-laskurin hakemisesta:
+Example top counter request:
 
 ```json
 {
@@ -143,13 +146,14 @@ Esimerkki top-laskurin hakemisesta:
 }
 ```
 
-`topCounts.list` palauttaa kaikki tunnetut live-top-laskurit annetulle verkolle.
-`topCounts.get` palauttaa yhden laskurin. Molemmat vaativat `READ`-laajuuden.
+`topCounts.list` returns all known live top counters for the specified network.
+`topCounts.get` returns one counter. Both require the `READ` scope.
 
-## Idempotenssi ja audit
+## Idempotency and audit
 
-`COMMAND`- ja `ADMIN`-työkalut vaativat `_meta.idempotencyKey`-kentän. Avain on
-token- ja työkalukohtainen ja enintään 200 merkkiä pitkä. Samalla avaimella ei voi käyttää eri argumentteja.
+`COMMAND` and `ADMIN` tools require `_meta.idempotencyKey`. The key is specific
+to the token and tool, can be at most 200 characters long, and cannot be reused
+with different arguments.
 
 ```json
 {
@@ -169,63 +173,64 @@ token- ja työkalukohtainen ja enintään 200 merkkiä pitkä. Samalla avaimella
 }
 ```
 
-Onnistunut suoritus tallennetaan `THE_BOT_WEB_MCP_ACTIONS_FILE`-tiedostoon.
-Uusintapyyntö palauttaa tallennetun vastauksen eikä suorita toimintoa uudelleen.
-Kesken oleva suoritus estää uusinnan, jotta mahdollinen sivuvaikutus ei toistu.
-Audit-kirjauksen epäonnistuminen ei tee onnistuneesta lähetyksestä uudelleen yritettävää virhettä.
-Tallennetuista vastauksista poistetaan salaisuuskentät ja ei-admin-vastauksista käyttäjän
-sähköpostiosoitteet sekä liitetyt identiteetit.
+A successful execution is stored in `THE_BOT_WEB_MCP_ACTIONS_FILE`. A retry
+returns the stored response without running the action again. An in-progress
+execution blocks retries so a possible side effect is not repeated. An audit
+logging failure does not turn a successful send into a retryable error. Secret
+fields are removed from stored responses; email addresses and linked identities
+are also removed from non-admin responses.
 
-## Työkalujen kattavuus
+## Tool coverage
 
-Palvelin tarjoaa 41 työkalua:
+The server provides 41 tools:
 
-- AI ja data: `weather.current`, `weather.compare`, `users.search`, `users.get`,
+- AI and data: `weather.current`, `weather.compare`, `users.search`, `users.get`,
   `dataValues.query`, `dataValues.aggregate`, `dataValues.stats`, `logs.read`,
   `logs.search`, `image.analyze`.
-- Tila ja yhteydet: `bot.status`, `bot.commands.list`, `bot.connections.list`,
+- Status and connections: `bot.status`, `bot.commands.list`, `bot.connections.list`,
   `bot.connections.activity`.
-- Live-top-laskurit: `topCounts.list`, `topCounts.get`.
-- Komennot ja kanavat: `bot.command.execute`, `bot.message.send`,
+- Live top counters: `topCounts.list`, `topCounts.get`.
+- Commands and channels: `bot.command.execute`, `bot.message.send`,
   `bot.channel.topic.set`, `bot.channel.mode.set`, `bot.channel.settings.update`.
-- Käyttäjät: `bot.users.create`, `bot.users.update`, `bot.users.delete`.
-- Konfiguraatio: `bot.config.get`, `bot.config.update`, `bot.config.apply`.
+- Users: `bot.users.create`, `bot.users.update`, `bot.users.delete`.
+- Configuration: `bot.config.get`, `bot.config.update`, `bot.config.apply`.
 - Hermes: `bot.hermes.get`, `bot.hermes.update`, `bot.hermes.fallback.update`,
   `bot.hermes.backends.update`.
 - Media: `bot.media.get`, `bot.media.update`, `bot.media.text.create`.
-- Dynaamiset AI-komennot: `bot.aiCommands.get`, `bot.aiCommands.update`,
+- Dynamic AI commands: `bot.aiCommands.get`, `bot.aiCommands.update`,
   `bot.aiCommands.reload`.
-- Ilmoitukset: `bot.notifications.list`, `bot.notifications.create`,
+- Notifications: `bot.notifications.list`, `bot.notifications.create`,
   `bot.notifications.update`, `bot.notifications.delete`.
 
-Suorat MCP-komennot eivät käynnistä dynaamisia AI-komentoja. Näin vältetään
-agentin oman AI-kutsun rekursiivinen suoritus. Komennot säilyttävät bot-enginessä
-tehtävät oikeustarkistukset.
+Direct MCP commands do not start dynamic AI commands. This avoids a recursive
+execution of the agent's own AI call. Commands retain the permission checks
+performed in bot-engine.
 
-## Turvallisuus
+## Security
 
-- `/mcp` vaatii bearer-tokenin eikä salli anonyymejä MCP-kutsuja.
-- Raw tokenia ei tallenneta token-tiedostoon tai audit-lokiin.
-- Host- ja Origin-tarkistukset estävät DNS-rebinding-tyyppiset pyynnöt.
-- Sisäiset engine-kutsut vaativat olemassa olevan `THE_BOT_INTERNAL_API_TOKEN` -arvon.
-- Tokenin laajuudet tarkistetaan sekä bot-webissä että bot-enginessä.
-- Käyttäjähallinnan MCP-vastaukset käyttävät samaa turvallista DTO-projektiota kuin
-  web-admin, eivät sisäistä salasana- tai tiivistekenttää.
-- Audit-loki sisältää tokenin tunnisteen, työkalun nimen ja lopputuloksen.
-- Idempotenssitilat säilytetään atomisesti ja tiedosto on owner-only-tiedosto POSIX-järjestelmissä.
+- `/mcp` requires a bearer token and does not allow anonymous MCP calls.
+- Raw tokens are not stored in the token file or audit log.
+- Host and Origin checks prevent DNS rebinding requests.
+- Internal engine calls require the existing `THE_BOT_INTERNAL_API_TOKEN` value.
+- Token scopes are checked in both bot-web and bot-engine.
+- MCP user management responses use the same safe DTO projection as the web
+  administrator interface, without internal password or hash fields.
+- The audit log records the token ID, tool name, and outcome.
+- Idempotency state is stored atomically, and its file is owner-only on POSIX
+  systems.
 
-Etäkäytössä käytä HTTPS-yhteyttä ja rajoita pääsy tokenin haltijoille. Älä julkaise
-MCP-palvelinta ilman autentikointia.
+For remote access, use HTTPS and restrict access to token holders. Do not
+expose the MCP server without authentication.
 
-## Testit
+## Tests
 
-Koko Maven-reaktorin testit:
+Full Maven reactor tests:
 
 ```sh
 mvn -B test
 ```
 
-Kohdennetut MCP-testit:
+Focused MCP tests:
 
 ```sh
 mvn -B -pl the_bot_engine -am \
@@ -241,7 +246,7 @@ mvn -B -pl the_bot_engine -am \
   -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
-Frontend-testit ja build:
+Frontend tests and build:
 
 ```sh
 cd the_bot_web/frontend
@@ -249,33 +254,34 @@ npm test
 npm run build
 ```
 
-Testit kattavat tokenien tallennuksen ja kilpailevan revokauksen, laajuudet,
-julkisten ja yksityisten lokien oikeudet, käyttäjäprojektion, kuvien koko- ja
-mitatarkistukset, Host- ja Origin-portit, idempotenssin sekä audit-virheet.
+The tests cover token storage and concurrent revocation, scopes, access to
+public and private logs, user projection, image size and dimension checks,
+Host and Origin ports, idempotency, and audit errors.
 
-## Tekstitiedoston luonti
+## Text file creation
 
-`bot.media.text.create` vaatii `COMMAND`- tai `ADMIN`-laajuuden. Se tallentaa
-tekstin UTF-8-muodossa ja palauttaa julkisen linkin. Linkki näyttää tekstin
-selaimessa myös silloin, kun sisältö sisältää HTML-merkintöjä.
+`bot.media.text.create` requires the `COMMAND` or `ADMIN` scope. It stores text
+as UTF-8 and returns a public link. The link displays the text in a browser
+even when the content contains HTML markup.
 
 ```json
 {
   "filename": "notes.txt",
-  "text": "Muistiinpanot\nToinen rivi",
+  "text": "Notes\nSecond line",
   "announceToChannel": "IRC-HOKANTHEBOT",
-  "caption": "Uudet muistiinpanot"
+  "caption": "New notes"
 }
 ```
 
-`filename` ja `text` ovat pakollisia. Tiedostonimen on päätyttävä `.txt`-päätteeseen.
-Tekstin välilyönnit ja rivinvaihdot säilyvät. Työkalu käyttää mediavaraston
-nykyistä kokorajaa ja säilytysaikaa. Kuvatekstin raja on 1 000 merkkiä.
-Kanava annetaan konfiguroituna aliaksena. `announceToChannel` ja `caption`
-voi jättää pois, jolloin työkalu palauttaa vain tallennetun tiedoston linkin.
+`filename` and `text` are required. The filename must end in `.txt`. Spaces
+and line breaks in the text are preserved. The tool uses the media store's
+existing size limit and retention period. Captions are limited to 1,000
+characters. Specify the channel with a configured alias. Omit
+`announceToChannel` and `caption` to return only the link to the stored file.
 
-Vastaus sisältää `url`, `expiresAt`, `announcement` ja `announceToChannel`.
-Ilmoituksen tila on `not_requested`, `sent` tai `failed`. `sent` tarkoittaa,
-että botin lähetysrajapinta hyväksyi ilmoituksen. Jos ilmoitus epäonnistuu,
-tiedosto ja linkki säilyvät. Lähetä palautettu linkki uudelleen työkalulla
-`bot.message.send`. Uusi `bot.media.text.create`-kutsu luo uuden tiedoston.
+The response contains `url`, `expiresAt`, `announcement`, and
+`announceToChannel`. The announcement status is `not_requested`, `sent`, or
+`failed`. `sent` means that the bot's send interface accepted the announcement.
+If the announcement fails, the file and link remain available. Send the
+returned link again with `bot.message.send`. A new `bot.media.text.create` call
+creates a new file.
