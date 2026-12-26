@@ -1,6 +1,6 @@
 import { Alert, AppShell, Avatar, Badge, Box, Burger, Group, Menu, NavLink, Stack, Text, Title, UnstyledButton } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { Bot, BrainCircuit, ChevronDown, FolderOpen, Images, Link2, ListTree, LogOut, MessageSquare, RadioTower, Send, Server, Settings, ShieldUser, SlidersHorizontal, Terminal, Upload, User, Users } from 'lucide-react';
+import { Activity, Bot, BrainCircuit, ChevronDown, FolderOpen, Images, Link2, ListTree, LogOut, MessageSquare, RadioTower, Send, Server, Settings, ShieldUser, SlidersHorizontal, Terminal, Upload, User, Users } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -13,6 +13,7 @@ import { AdminCollectedUrlsPage } from './pages/AdminCollectedUrlsPage';
 import { AdminConnectionConfigPage } from './pages/AdminConnectionConfigPage';
 import { AdminMediaContentPage } from './pages/AdminMediaContentPage';
 import { AdminMediaStoragePage } from './pages/AdminMediaStoragePage';
+import { AdminMcpStatsPage } from './pages/AdminMcpStatsPage';
 import { AdminManageSystemPage } from './pages/AdminManageSystemPage';
 import { AdminSystemPage } from './pages/AdminSystemPage';
 import { CommandsPage } from './pages/CommandsPage';
@@ -48,6 +49,7 @@ const navItems = [
 ];
 
 const adminNavItems = [
+  { label: 'MCP Statistics', path: '/admin/mcp-stats', icon: Activity },
   { label: 'Collected URLs', path: '/admin/collected-urls', icon: Link2 },
   { label: 'Manage AI Commands', path: '/admin/ai-commands', icon: BrainCircuit },
   { label: 'Manage AI Routes', path: '/admin/system', icon: Settings },
@@ -198,6 +200,7 @@ function AuthenticatedApp() {
             <Route path="/admin/users" element={<RequireWebAdmin allowed={webAdmin}><AdminUsersPage /></RequireWebAdmin>} />
             <Route path="/admin/config" element={<RequireWebAdmin allowed={webAdmin}><AdminConnectionConfigPage /></RequireWebAdmin>} />
             <Route path="/admin/media-storage" element={<RequireWebAdmin allowed={webAdmin}><AdminMediaStoragePage /></RequireWebAdmin>} />
+            <Route path="/admin/mcp-stats" element={<RequireWebAdmin allowed={webAdmin}><AdminMcpStatsPage /></RequireWebAdmin>} />
             <Route path="/admin/media-content" element={<RequireWebAdmin allowed={webAdmin}><AdminMediaContentPage /></RequireWebAdmin>} />
             <Route path="/admin/collected-urls" element={<RequireWebAdmin allowed={webAdmin}><AdminCollectedUrlsPage /></RequireWebAdmin>} />
             <Route path="/admin/ai-commands" element={<RequireWebAdmin allowed={webAdmin}><AdminAiCommandsPage /></RequireWebAdmin>} />
