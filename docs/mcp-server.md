@@ -222,6 +222,20 @@ performed in bot-engine.
 For remote access, use HTTPS and restrict access to token holders. Do not
 expose the MCP server without authentication.
 
+## Web admin statistics dashboard
+
+Web administrators can open **MCP Statistics** in the admin navigation. The page
+shows recorded tool calls, errors, scope denials, top tools, and activity by
+token. Choose 24 hours, 7 days, or 30 days and use **Refresh** to fetch an
+updated snapshot. It does not poll automatically.
+
+The dashboard reads the configured MCP audit file and token metadata through
+`GET /api/web/admin/mcp-stats?range=24h`. The endpoint requires `web.admin`.
+It returns counts and token names, but never raw tokens or audit details.
+Time buckets are in UTC. An active token is unexpired and not revoked; this
+does not imply that a client is connected. Counts include recorded tool calls
+and scope denials, but not failed authentication attempts.
+
 ## Tests
 
 Full Maven reactor tests:
