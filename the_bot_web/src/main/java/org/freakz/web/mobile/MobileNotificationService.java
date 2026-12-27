@@ -1,5 +1,6 @@
 package org.freakz.web.mobile;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import com.google.auth.oauth2.GoogleCredentials;
@@ -194,6 +195,7 @@ public class MobileNotificationService {
 
   public record DeviceRecord(String deviceId, String username, String fcmToken, String deviceName,
                              String platform, Instant createdAt, Instant lastSeenAt, boolean revoked) {}
+  @JsonIgnoreProperties(ignoreUnknown = true)
   public record NotificationRecord(String eventId, String username, String type, String title, String body,
                                    String connectionType, String channelAlias, String command,
                                    Instant occurredAt, boolean read) {

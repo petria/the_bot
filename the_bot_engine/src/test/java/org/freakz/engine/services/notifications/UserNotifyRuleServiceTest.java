@@ -38,8 +38,7 @@ class UserNotifyRuleServiceTest {
         "destinationConnectionType":"WHATSAPP_CONNECTION","cooldownSeconds":60,
         "retiredField":true}]}
         """);
-    var mapper = JsonMapper.builder()
-        .disable(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
+    var mapper = JsonMapper.builder().build();
 
     assertThat(new UserNotifyRuleStore(file, mapper).findEnabled()).hasSize(1);
   }

@@ -1,5 +1,8 @@
 package org.freakz.common.model.engine.notify;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class UserNotifyRule {
 
   public static final String PATTERN_TYPE_PRESET_MENTION = "PRESET_MENTION";

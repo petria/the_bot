@@ -33,9 +33,7 @@ class WaterNotificationTest {
         """);
     var properties = new TheBotWebProperties();
     properties.setMobileNotificationsFile(file.toString());
-    var mapper = JsonMapper.builder()
-        .disable(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-        .findAndAddModules().build();
+    var mapper = JsonMapper.builder().findAndAddModules().build();
 
     var service = new MobileNotificationService(mapper, properties);
 
