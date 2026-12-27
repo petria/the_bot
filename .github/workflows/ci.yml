@@ -125,11 +125,6 @@ jobs:
           npm ci
           npm run test:ci
 
-      - name: Test Irssi approval integration
-        run: |
-          python3 -I integrations/irssi/test_irssi_agent.py
-          perl integrations/irssi/test_bot_notify.pl
-
       - name: Verify loopback publication for internal services
         env:
           PUID: '1000'

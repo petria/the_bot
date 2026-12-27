@@ -231,7 +231,6 @@ class UserNotifyRuleStore {
         source.getCooldownSeconds(),
         source.getCreatedAt(),
         source.getUpdatedAt());
-    copy.setAutoReplyEnabled(source.isAutoReplyEnabled());
     return copy;
   }
 }

@@ -64,7 +64,6 @@ private fun LoginScreen(client: BotClient, expired: Boolean) {
 @Composable
 private fun MainScreen(client: BotClient, notificationId: String?) {
     val scope = rememberCoroutineScope(); var selected by remember { mutableStateOf("Inbox") }; var notifications by remember { mutableStateOf<List<NotificationItem>>(emptyList()) }; var command by remember { mutableStateOf("") }; var reply by remember { mutableStateOf("") }; var commandError by remember { mutableStateOf<String?>(null) }
-    var opened by remember { mutableStateOf<NotificationItem?>(null) }
     var requestError by remember { mutableStateOf<String?>(null) }
 
     suspend fun loadInbox() {
@@ -75,7 +74,6 @@ private fun MainScreen(client: BotClient, notificationId: String?) {
         runMobileAction("Could not load inbox. Try again.", { requestError = it }) {
             loadInbox()
             if (notificationId != null) {
-                opened = notifications.find { it.eventId == notificationId }
                 selected = "Inbox"
             }
         }
@@ -88,28 +86,22 @@ private fun MainScreen(client: BotClient, notificationId: String?) {
         Text("The Bot", style = MaterialTheme.typography.headlineMedium)
         Text("Bot instance: ${BuildConfig.BOT_WEB_BASE_URL}")
         Button({
-            opened = null
             selected = "Inbox"
             scope.launch { runMobileAction("Could not load inbox. Try again.", { requestError = it }) { loadInbox() } }
         }) { Text("Inbox") }
-        Button({ selected = "Irssi"; opened = null }) { Text("Irssi") }
-        Button({ selected = "Console"; opened = null }) { Text("Console") }
-        Button({ selected = "Profile"; opened = null }) { Text("Profile") }
-        Button({ selected = "Channels"; opened = null }) { Text("Channels") }
-        Button({ selected = "Watch"; opened = null }) { Text("Watch") }
-        Button({ selected = "WebUi"; opened = null }) { Text("WebUi") }
+        Button({ selected = "Console" }) { Text("Console") }
+        Button({ selected = "Profile" }) { Text("Profile") }
+        Button({ selected = "Channels" }) { Text("Channels") }
+        Button({ selected = "Watch" }) { Text("Watch") }
+        Button({ selected = "WebUi" }) { Text("WebUi") }
         Button({
             scope.launch { runMobileAction("Could not log out. Try again.", { requestError = it }) { client.logout() } }
         }) { Text("Logout") }
         requestError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (opened?.replyDraft != null) {
-            IrssiDraftScreen(client, opened!!, { opened = null }, Modifier.weight(1f))
-        } else when (selected) {
-            "Irssi" -> IrssiPairingScreen(client, Modifier.weight(1f))
+        when (selected) {
             "Inbox" -> LazyColumn {
                 items(notifications) { item ->
                     Text("${item.title}: ${item.body}", Modifier.padding(vertical = 8.dp))
-                    if (item.replyDraft != null) Button({ opened = item }) { Text("Review reply") }
                     Button({
                         scope.launch {
                             runMobileAction("Could not mark the notification as read. Try again.", { requestError = it }) {

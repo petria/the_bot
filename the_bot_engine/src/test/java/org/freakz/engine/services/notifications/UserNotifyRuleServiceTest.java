@@ -15,6 +15,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.nio.file.Path;
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -25,55 +26,29 @@ import static org.mockito.Mockito.when;
 
 class UserNotifyRuleServiceTest {
 
-  @Test void suggestionIsPersistedCoalescedAndIncludedInDelivery() throws Exception {
-    Fixture fixture=fixture();
-    var drafts=mock(NotificationDraftService.class);
-    org.springframework.test.util.ReflectionTestUtils.setField(fixture.service, "drafts", drafts);
-    var pending=new java.util.concurrent.CompletableFuture<String>();
-    when(drafts.capture(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.anyString())).thenReturn("context");
-    when(drafts.generate("context")).thenReturn(pending);
-    var rule=rule(UserNotifyRule.PATTERN_TYPE_PRESET_MENTION,null); rule.setAutoReplyEnabled(true);
-    fixture.service.create("pete",rule);
-    var reloaded=new UserNotifyRuleStore(tempDir.resolve("user-notify-rules.json"),JsonMapper.builder().build());
-    org.assertj.core.api.Assertions.assertThat(reloaded.findByUsername("pete").getFirst().isAutoReplyEnabled()).isTrue();
-    var source=request("_Pete_: hey","friend");
-    fixture.service.processInboundMessage(source);
-    source.setReplyTo("#wrong"); source.setNetwork("wrong"); source.setChatProtocol("discord");
-    fixture.service.processInboundMessage(request("_Pete_: again","friend"));
-    verify(drafts).generate("context");
-    org.mockito.Mockito.verifyNoInteractions(fixture.connectionManagerService);
-    pending.complete("Thanks, I'll take a look.");
-    verify(fixture.connectionManagerService,org.mockito.Mockito.timeout(2000)).sendMessageToKnownUser(
-        eq("pete"),contains("Suggested reply: Thanks, I'll take a look."),eq(true),eq(true),eq("WHATSAPP_CONNECTION"),isNull());
-    var captured=org.mockito.ArgumentCaptor.forClass(org.freakz.common.model.mobile.ReplyDraft.class);
-    verify(fixture.publisher,org.mockito.Mockito.timeout(2000)).publishRuleMatch(eq("pete"),eq("Bot notification"),
-        contains("Suggested reply:"),org.mockito.ArgumentMatchers.any(),captured.capture());
-    org.assertj.core.api.Assertions.assertThat(captured.getValue().channel()).isEqualTo("#lowlife");
-    org.assertj.core.api.Assertions.assertThat(captured.getValue().network()).isEqualTo("IRCNet");
-    org.assertj.core.api.Assertions.assertThat(captured.getValue().sender()).isEqualTo("friend");
-    org.assertj.core.api.Assertions.assertThat(captured.getValue().sourceMessage()).isEqualTo("_Pete_: hey");
-  }
-
-  @Test void generationFailureStillSendsOriginalNotification() {
-    Fixture fixture=fixture(); var drafts=mock(NotificationDraftService.class);
-    org.springframework.test.util.ReflectionTestUtils.setField(fixture.service,"drafts",drafts);
-    when(drafts.generate(org.mockito.ArgumentMatchers.any())).thenReturn(java.util.concurrent.CompletableFuture.completedFuture(null));
-    var rule=rule(UserNotifyRule.PATTERN_TYPE_PRESET_MENTION,null); rule.setAutoReplyEnabled(true);
-    fixture.service.create("pete",rule);
-    fixture.service.processInboundMessage(request("_Pete_: hey","friend"));
-    verify(fixture.connectionManagerService,org.mockito.Mockito.timeout(2000)).sendMessageToKnownUser(eq("pete"),
-        eq("Notify match in IRCNet / #lowlife from friend: _Pete_: hey"),eq(true),eq(true),eq("WHATSAPP_CONNECTION"),isNull());
-  }
-
   @TempDir
   Path tempDir;
+
+  @Test
+  void loadsExistingRulesWithUnknownFields() throws Exception {
+    Path file = tempDir.resolve("user-notify-rules.json");
+    java.nio.file.Files.writeString(file, """
+        {"rules":[{"id":"rule-1","username":"pete","enabled":true,
+        "sourceEchoToAlias":"ircnet-lowlife","patternType":"PRESET_MENTION",
+        "destinationConnectionType":"WHATSAPP_CONNECTION","cooldownSeconds":60,
+        "retiredField":true}]}
+        """);
+    var mapper = JsonMapper.builder()
+        .disable(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
+
+    assertThat(new UserNotifyRuleStore(file, mapper).findEnabled()).hasSize(1);
+  }
 
   @Test
   void mentionPresetRoutesPublicChannelMatchToUserPrivateWhatsapp() {
     Fixture fixture = fixture();
     fixture.service.create("pete", rule(UserNotifyRule.PATTERN_TYPE_PRESET_MENTION, null));
 
-    org.assertj.core.api.Assertions.assertThat(fixture.service.list("pete").getRules().getFirst().isAutoReplyEnabled()).isFalse();
     fixture.service.processInboundMessage(request("_Pete_: hey", "friend"));
 
     verify(fixture.connectionManagerService).sendMessageToKnownUser(
@@ -83,6 +58,9 @@ class UserNotifyRuleServiceTest {
         eq(true),
         eq("WHATSAPP_CONNECTION"),
         isNull());
+    verify(fixture.publisher).publishRuleMatch(eq("pete"), eq("Bot notification"),
+        contains("Notify match in IRCNet / #lowlife from friend: _Pete_: hey"),
+        org.mockito.ArgumentMatchers.any());
   }
 
   @Test
