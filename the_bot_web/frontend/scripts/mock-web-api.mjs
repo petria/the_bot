@@ -40,7 +40,6 @@ const notifyRules = {
     id: 'rule-1',
     username: 'petria',
     enabled: true,
-    autoReplyEnabled: false,
     sourceEchoToAlias: 'IRC-TEST',
     sourceDisplayName: '#bot-test',
     patternType: 'PRESET_MENTION',

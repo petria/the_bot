@@ -82,8 +82,7 @@ public class SecurityConfig {
             .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
             .ignoringRequestMatchers(
                 PathPatternRequestMatcher.pathPattern("/logout"),
-                PathPatternRequestMatcher.pathPattern("/api/mobile/**"),
-                PathPatternRequestMatcher.pathPattern("/api/irssi/**"))
+                PathPatternRequestMatcher.pathPattern("/api/mobile/**"))
         )
         .authorizeHttpRequests(authorize -> authorize
             .dispatcherTypeMatchers(DispatcherType.FORWARD, DispatcherType.ERROR).permitAll()
@@ -94,7 +93,6 @@ public class SecurityConfig {
             .requestMatchers("/api/web/generated-pages/**").permitAll()
             .requestMatchers("/api/web/cli/login", "/api/web/cli/csrf").permitAll()
             .requestMatchers("/api/mobile/auth/**").permitAll()
-            .requestMatchers("/api/irssi/**").permitAll()
             .requestMatchers("/api/mobile/**").authenticated()
             .requestMatchers("/api/web/me", "/api/web/me/**", "/api/web/csrf", "/api/web/logout").authenticated()
             .requestMatchers("/api/web/admin/**").hasAuthority(BotPermission.WEB_ADMIN)

@@ -1,5 +1,6 @@
 package org.freakz.web.mobile;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import com.google.auth.oauth2.GoogleCredentials;
@@ -85,7 +86,7 @@ public class MobileNotificationService {
     NotificationRecord record = new NotificationRecord(
         event.eventId(), event.username(), event.type(), event.title(), event.body(),
         event.connectionType(), event.channelAlias(), event.command(),
-        event.occurredAt() == null ? now : event.occurredAt(), false, event.replyDraft(), true);
+        event.occurredAt() == null ? now : event.occurredAt(), false);
     if ("WATER_WATCH".equals(record.type())) notifications.removeIf(item -> item.username().equals(record.username()) && "WATER_WATCH".equals(item.type()));
     notifications.add(record);
     trimUser(event.username());
@@ -96,13 +97,7 @@ public class MobileNotificationService {
 
   public synchronized List<NotificationRecord> list(String username) {
     return notifications.stream().filter(item -> username.equals(item.username()))
-        .map(item -> item.verified() || item.replyDraft() == null ? item : item.withoutReplyDraft())
         .sorted(Comparator.comparing(NotificationRecord::occurredAt).reversed()).toList();
-  }
-
-  public synchronized boolean hasVerifiedDraft(String owner, String draftId) {
-    return notifications.stream().anyMatch(item -> item.verified() && owner.equals(item.username())
-        && item.replyDraft() != null && draftId.equals(item.replyDraft().id()));
   }
 
   public synchronized void markRead(String username, String eventId) {
@@ -200,19 +195,12 @@ public class MobileNotificationService {
 
   public record DeviceRecord(String deviceId, String username, String fcmToken, String deviceName,
                              String platform, Instant createdAt, Instant lastSeenAt, boolean revoked) {}
+  @JsonIgnoreProperties(ignoreUnknown = true)
   public record NotificationRecord(String eventId, String username, String type, String title, String body,
                                    String connectionType, String channelAlias, String command,
-                                   Instant occurredAt, boolean read, org.freakz.common.model.mobile.ReplyDraft replyDraft, boolean verified) {
-    public NotificationRecord(String eventId, String username, String type, String title, String body,
-        String connectionType, String channelAlias, String command, Instant occurredAt, boolean read) {
-      this(eventId, username, type, title, body, connectionType, channelAlias, command, occurredAt, read, null, false);
-    }
-    NotificationRecord withoutReplyDraft() {
-      return new NotificationRecord(eventId, username, type, title, body, connectionType, channelAlias, command,
-          occurredAt, read, null, verified);
-    }
+                                   Instant occurredAt, boolean read) {
     NotificationRecord withRead(boolean value) {
-      return new NotificationRecord(eventId, username, type, title, body, connectionType, channelAlias, command, occurredAt, value, replyDraft, verified);
+      return new NotificationRecord(eventId, username, type, title, body, connectionType, channelAlias, command, occurredAt, value);
     }
   }
   private record State(List<NotificationRecord> notifications, List<DeviceRecord> devices) {}

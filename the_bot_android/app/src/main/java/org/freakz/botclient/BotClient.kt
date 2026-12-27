@@ -48,13 +48,6 @@ class BotClient private constructor(private val context: Context) {
         runCatching { WaterWatchWorker.clear(context) }
     }
 
-    suspend fun irssiPairing() = authenticated { api.irssiPairing() }
-    suspend fun irssiAgents() = authenticated { api.irssiAgents() }
-    suspend fun revokeIrssi(id: String) = authenticated { api.revokeIrssi(id) }
-    suspend fun irssiAvailability(id: String) = authenticated { api.irssiAvailability(id) }
-    suspend fun irssiJobs(id: String) = authenticated { api.irssiJobs(id) }
-    suspend fun sendIrssi(id: String, text: String, retry: Boolean) = authenticated { api.sendIrssi(id, IrssiSend(text, retry)) }
-    suspend fun irssiJob(id: String) = authenticated { api.irssiJob(id) }
     suspend fun refreshWater() = authenticated { api.refreshWater() }
     suspend fun webUiLinks() = authenticated { api.webUiLinks() }
     suspend fun currentUser() = authenticated { api.me() }

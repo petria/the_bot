@@ -20,14 +20,10 @@ describe('ProfilePage', () => {
 
     expect(await screen.findByText('Profile')).toBeInTheDocument();
     expect(await screen.findByDisplayValue('Petri')).toBeInTheDocument();
-    const autoReply = screen.getByRole('switch', { name: /enable auto reply/i });
-    expect(autoReply).not.toBeChecked();
-    fireEvent.click(autoReply);
-    expect(autoReply).toBeChecked();
+    expect(screen.getByText('Notify Patterns')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Source echo alias'), { target: { value: 'IRC-TEST' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add pattern' }));
-    await waitFor(() => expect(createRule).toHaveBeenCalledWith(expect.objectContaining({ autoReplyEnabled: true })));
-    await waitFor(() => expect(screen.getByRole('switch', { name: /enable auto reply/i })).not.toBeChecked());
+    await waitFor(() => expect(createRule).toHaveBeenCalledWith(expect.objectContaining({ sourceEchoToAlias: 'IRC-TEST' })));
     expect(screen.getByText('Change Password')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /create irc claim token/i })).toBeInTheDocument();
   });

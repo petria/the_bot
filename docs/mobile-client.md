@@ -121,37 +121,6 @@ as an urgent Data Item, so the requesting watch does not depend on FCM delivery.
 The details screen and complication refresh when the reading arrives. Errors
 leave the previous measurement and its original retrieval time intact.
 
-### AI reply suggestions for notification rules
-
-In Profile, each notification rule has an **Enable auto reply** switch (off by
- default). It includes a private **Suggested reply:** draft for the notified
-user, using the triggering message and up to 40 earlier messages from the same
-channel in the preceding 30 minutes (12,000 characters of context maximum).
-The draft uses the configured AI backend and does not post to the source
-channel. Existing rules remain off until explicitly enabled.
-
-Draft generation runs outside incoming message handling, with a bounded queue,
-a 30-second deadline including queue time, and one in-flight notification per
-rule. If AI is disabled, unavailable, times out, returns an unusable answer, or
-the queue is full, the original notification is delivered without a draft.
-Successful private delivery updates the existing cooldown and publishes the
-same notification body to the Android inbox/push path.
-
-### Send a reviewed IRC draft through Irssi
-
-IRC rule notifications now carry an optional structured `replyDraft`. In the
-Android inbox, **Review reply** opens its original network, channel, sender and
-message together with an editable draft. **Send via Irssi** submits the approved
-text to main's user-scoped queue. The paired Irssi session must be online under
-the configured profile nick and joined to the source channel. Existing plain
-notifications remain readable and have no sending action.
-
-The phone's **Irssi** screen creates a single-use pairing code and lists or
-revokes agents. See [Irssi installation and operation](../integrations/irssi/README.md)
-for `petria@new.airiot.fi`, agent credentials, routing, expiry and recovery rules.
-Sending requires an explicit Android approval; generation alone never submits
-a channel message. Uncertain sends require checking the channel before retry.
-
 ## WebUi section with bot-controlled instance links
 
 The phone app has a **WebUi** section (visible after login) that lists the main
