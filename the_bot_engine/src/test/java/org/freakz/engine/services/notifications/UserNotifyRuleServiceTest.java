@@ -40,7 +40,10 @@ class UserNotifyRuleServiceTest {
         """);
     var mapper = JsonMapper.builder().build();
 
-    assertThat(new UserNotifyRuleStore(file, mapper).findEnabled()).hasSize(1);
+    var store = new UserNotifyRuleStore(file, mapper);
+    assertThat(store.findEnabled()).hasSize(1);
+    store.update("pete", "rule-1", store.findEnabled().getFirst());
+    assertThat(java.nio.file.Files.readString(file)).doesNotContain("retiredField");
   }
 
   @Test

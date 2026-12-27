@@ -39,6 +39,8 @@ class WaterNotificationTest {
 
     assertThat(service.list("alice")).extracting(MobileNotificationService.NotificationRecord::body)
         .containsExactly("Original alert");
+    service.markRead("alice", "1");
+    assertThat(java.nio.file.Files.readString(file)).contains("Original alert").doesNotContain("retiredField");
   }
   private MobileNotificationEvent event(String id,String user,String type,String body) {
     return new MobileNotificationEvent(id,user,type,"Water",body,null,null,null,Instant.now());
