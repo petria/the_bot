@@ -10,6 +10,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.freakz.common.media.MediaStore;
 import org.freakz.common.media.MediaStoreListItem;
@@ -133,11 +134,18 @@ public class MediaMetadataService {
       }
 
       List<T> items = new ArrayList<>();
+      // Isolate client write failures from the shared snapshot load.
+      AtomicReference<Throwable> consumerFailure = new AtomicReference<>();
+      boolean snapshotPublished = false;
       try {
         reader.read(batch -> {
           items.addAll(batch);
-          if (consumer != null) {
-            consumer.accept(batch);
+          if (consumer != null && consumerFailure.get() == null) {
+            try {
+              consumer.accept(batch);
+            } catch (IOException | RuntimeException e) {
+              consumerFailure.compareAndSet(null, e);
+            }
           }
         });
         Snapshot<T> snapshot = new Snapshot<>(key, List.copyOf(items), Instant.now(clock));
@@ -147,9 +155,19 @@ public class MediaMetadataService {
           }
         }
         future.complete(snapshot);
+        snapshotPublished = true;
+        Throwable failure = consumerFailure.get();
+        if (failure instanceof IOException ioException) {
+          throw ioException;
+        }
+        if (failure instanceof RuntimeException runtimeException) {
+          throw runtimeException;
+        }
         return new SnapshotResult<>(activeItems(snapshot.items()), false);
       } catch (IOException | RuntimeException e) {
-        future.completeExceptionally(e);
+        if (!snapshotPublished) {
+          future.completeExceptionally(e);
+        }
         throw e;
       } finally {
         inFlight.remove(key, load);
