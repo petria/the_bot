@@ -6,6 +6,9 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.freakz.common.media.MediaStore;
 import org.freakz.common.media.MediaStoreCreated;
@@ -116,5 +119,73 @@ class MediaMetadataServiceTest {
     service.invalidate();
 
     assertThat(unrelated.get("key")).isNotNull();
+  }
+
+  @Test
+  void consumerFailureDoesNotPoisonSharedSnapshotForAnotherStream() throws Exception {
+    UrlArchiveStore store = new UrlArchiveStore(tempDir, mapper);
+    store.create(
+        "https://example.test/shared",
+        "Web",
+        "Shared URL",
+        null,
+        null,
+        null,
+        null,
+        null,
+        Duration.ofDays(1),
+        new UrlArchiveSource("irc", "IRCNet", "IRC-TEST", "#test", "petria"));
+
+    CountDownLatch firstConsumerStarted = new CountDownLatch(1);
+    CountDownLatch releaseFirstConsumer = new CountDownLatch(1);
+    AtomicReference<Throwable> firstError = new AtomicReference<>();
+    AtomicReference<Throwable> secondError = new AtomicReference<>();
+    List<Object> secondItems = new ArrayList<>();
+    Thread first = new Thread(() -> {
+      try {
+        service.streamUrls(settings, batch -> {
+          firstConsumerStarted.countDown();
+          try {
+            releaseFirstConsumer.await();
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+          }
+          throw new IllegalStateException("write failed");
+        });
+      } catch (Throwable error) {
+        firstError.set(error);
+      }
+    });
+    Thread second = new Thread(() -> {
+      try {
+        service.streamUrls(settings, batch -> secondItems.addAll(batch));
+      } catch (Throwable error) {
+        secondError.set(error);
+      }
+    });
+
+    first.start();
+    try {
+      assertThat(firstConsumerStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      second.start();
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      while (second.getState() != Thread.State.WAITING && System.nanoTime() < deadline) {
+        Thread.sleep(10);
+      }
+      assertThat(second.getState()).isEqualTo(Thread.State.WAITING);
+    } finally {
+      releaseFirstConsumer.countDown();
+      first.join(TimeUnit.SECONDS.toMillis(5));
+      if (second.getState() != Thread.State.NEW) {
+        second.join(TimeUnit.SECONDS.toMillis(5));
+      }
+    }
+
+    assertThat(first.isAlive()).isFalse();
+    assertThat(second.isAlive()).isFalse();
+    assertThat(firstError.get()).isInstanceOf(IllegalStateException.class);
+    assertThat(secondError.get()).isNull();
+    assertThat(secondItems).hasSize(1);
   }
 }
