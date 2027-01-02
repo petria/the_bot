@@ -102,10 +102,10 @@ jobs:
       - name: Test node context deployment configuration
         run: python3 scripts/ci/test_node_context_deploy.py
 
-      - name: Set up JDK 26
+      - name: Set up JDK 27
         uses: actions/setup-java@v5
         with:
-          java-version: '26'
+          java-version: '27'
           # Use Azul's CDN to avoid GitHub Release asset outages during JDK setup.
           distribution: 'zulu'
           cache: maven
@@ -276,10 +276,10 @@ jobs:
           echo "hermes_manager=$hermes_manager_changed" >> "$GITHUB_OUTPUT"
           echo "hermes_gateway=$hermes_gateway_changed" >> "$GITHUB_OUTPUT"
 
-      - name: Set up JDK 25
+      - name: Set up JDK 27
         uses: actions/setup-java@v5
         with:
-          java-version: '26'
+          java-version: '27'
           # Use Azul's CDN to avoid GitHub Release asset outages during JDK setup.
           distribution: 'zulu'
           cache: maven
